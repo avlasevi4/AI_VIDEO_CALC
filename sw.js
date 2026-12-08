@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-video-calc-v4.5-seedance25flashvideo-20261124';
+const CACHE_NAME = 'ai-video-calc-v4.5-kling-o1-20261208';
 const ASSETS = [
   './',
   './index.html',
@@ -9,10 +9,12 @@ const ASSETS = [
   './js/cloud.js',
   './js/calculator.js',
   './js/pricing.js',
+  './js/pricing.js?v=20261208',
   './js/projects.js',
   './js/app.js',
   './js/preferences.js',
   './data/pricing.json',
+  './data/pricing.json?v=20261208',
   './manifest.webmanifest',
   './icons/ai-calc-logo.png',
   './icons/pwa-logo-v5-192.png',
