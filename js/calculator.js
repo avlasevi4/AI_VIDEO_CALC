@@ -60,7 +60,7 @@
       case 'duration_curve': {
         const points = Object.entries(billing.unitsByDuration || {})
           .map(([seconds, units]) => [safeNumber(seconds), safeNumber(units)])
-          .filter(([seconds, units]) => seconds > 0 && units > 0)
+          .filter(([seconds, units]) => seconds > 0 && (units > 0 || (billing.cli && units === 0)))
           .sort((a, b) => a[0] - b[0]);
         const exact = points.find(([seconds]) => seconds === d);
         if (exact) return exact[1];
@@ -87,12 +87,16 @@
   function calculateSelection(pricing, settings, modelId, variantId, duration, manualUnits) {
     const model = pricing.models.find(m => m.id === modelId);
     if (!model) throw new Error('Модель не найдена');
-    const variant = model.variants.find(v => v.id === variantId) || model.variants[0];
+    const selected = model.variants.find(v => v.id === variantId);
+    if (!selected && String(variantId).startsWith('cli-')) throw Error('Для этой позиции нужен локальный снимок Dreamina');
+    const variant = selected || model.variants[0];
     const tariffKey = `${model.id}::${variant.id}`;
     const storedTariff = settings.manualTokenTariffs?.[tariffKey];
     const manualTokensPerSecond = Math.max(0, safeNumber(typeof storedTariff === 'object' ? storedTariff?.unitsPerSecond : storedTariff, 0));
     const normalizedDuration = safeNumber(duration, 5);
-    const manualDurationUnits = Math.max(0, safeNumber(storedTariff?.unitsByDuration?.[String(normalizedDuration)], 0));
+    const inherited = variant.alias && settings.manualTokenTariffs?.[model.id+'::'+variant.alias];
+    const manualDurationUnits = Math.max(0, safeNumber(storedTariff?.unitsByDuration?.[String(normalizedDuration)]
+      ?? inherited?.unitsByDuration?.[String(normalizedDuration)], 0));
     if (manualDurationUnits > 0) {
       const unitRub = unitPriceRub(model.provider, settings, pricing);
       return {
@@ -107,7 +111,7 @@
         pricingMode: 'manual_duration_override'
       };
     }
-    if (variant.billing.type === 'manual_required' && manualTokensPerSecond > 0) {
+    if ((variant.billing.type === 'manual_required' || variant.billing.cli || variant.billing.localQuote) && manualTokensPerSecond > 0) {
       const units = manualTokensPerSecond * normalizedDuration;
       const unitRub = unitPriceRub(model.provider, settings, pricing);
       const rub = units * unitRub;
@@ -124,7 +128,33 @@
         manualTokensPerSecond
       };
     }
-    const units = billableUnits(variant.billing, duration, manualUnits);
+    const quote = variant.billing.cli ? variant.billing : variant.billing.localQuote;
+    let units, quoteNote = '', quoteStatus = '';
+    if (quote && quote.type !== 'manual_required') {
+      const exact = quote.confirmedDurations.includes(normalizedDuration);
+      const failed = quote.failedDurations.includes(normalizedDuration);
+      if (!Number.isInteger(normalizedDuration) || normalizedDuration < quote.durationRange.min || normalizedDuration > quote.durationRange.max) {
+        throw Error('Длительность вне диапазона выбранного тарифа');
+      }
+      try {
+        if (!exact && (failed || quote.confirmedDurations.some(d=>quote.unitsByDuration[d]===0))) throw Error('Цена неизвестна для этой длительности');
+        units = billableUnits(quote, normalizedDuration, manualUnits);
+        quoteStatus = exact ? 'exact' : 'estimate';
+        const date = quote.quoteDates[normalizedDuration]?.slice(0,10);
+        quoteNote = exact ? (failed ? 'Прошлая оценка' : 'Оценка') + ' Dreamina · ' + date :
+          'Расчётная цена · интерполяция между оценками Dreamina';
+        if (quote.estimatedInput) quoteNote = 'Расчётная цена · интерполяция по длине исходника и результата';
+        if (quote.published) {
+          quoteStatus = 'estimate';
+          quoteNote = 'Базовая ставка Dreamina · 15.12.2026';
+        }
+        quoteNote += ' · 16:9 · 1 результат';
+      } catch (e) {
+        if (variant.billing.cli) throw e;
+        units = billableUnits(variant.billing, duration, manualUnits);
+        quoteNote = 'Цена CLI неизвестна · прежний тариф';
+      }
+    } else units = billableUnits(variant.billing, duration, manualUnits);
     const unitRub = unitPriceRub(model.provider, settings, pricing);
     const rub = units * unitRub;
     const usd = ['kling', 'dreamina'].includes(model.provider) ? rub / safeNumber(settings.usdRub, 75.05) : null;
@@ -133,8 +163,8 @@
       : Array.isArray(variant.billing.confirmedDurations) && !variant.billing.confirmedDurations.includes(normalizedDuration)
         ? 'Расчётная цена: интерполяция между контрольными длительностями.'
         : '';
-    const notes = [calculationNote, variant.billing.pricingNote].filter(Boolean).join(' ');
-    return { model, variant, duration: normalizedDuration, units, unitRub, rub, usd, manualUnits: safeNumber(manualUnits, 0), pricingMode: 'provider_units', ...(notes ? {calculationNote: notes} : {}) };
+    const notes = quoteNote || [calculationNote, variant.billing.pricingNote].filter(Boolean).join(' ');
+    return { model, variant, duration: normalizedDuration, units, unitRub, rub, usd, manualUnits: safeNumber(manualUnits, 0), pricingMode: 'provider_units', ...(quoteStatus ? {quoteStatus} : {}), ...(notes ? {calculationNote: notes} : {}) };
   }
 
   function calculateProject(items, meta = {}, actualItems = []) {

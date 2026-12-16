@@ -430,6 +430,12 @@
       return;
     }
     projectItems = JSON.parse(JSON.stringify(project.items || []));
+    // Reopening an existing estimate must not silently apply a new private quote.
+    for (const item of projectItems) {
+      if (item.provider === 'dreamina' && Number.isFinite(item.rub) && item.units > 0 && !item.dreaminaSnapshot) {
+        item.dreaminaSnapshot = [item.modelId,item.variantId,item.duration].join('::');
+      }
+    }
     actualItems = JSON.parse(JSON.stringify(project.actualItems || []));
     projectMeta = { ...defaultProjectMeta(), ...(project.meta || {}) };
     projectMeta.showWorkPrice = Boolean(projectMeta.showWorkPrice);
@@ -454,7 +460,7 @@
     renderHeadlineRate();
 
     const loaded = await window.AIVideoPricing.loadPricing(false);
-    basePricing = loaded.data;
+    basePricing = await window.AIVideoPricing.localPricing(loaded.data);
     rebuildPricingWithCustomServices();
     pricingSource = loaded.source;
     renderDataStatus(loaded.warning);
@@ -464,7 +470,7 @@
     await initCloudAccess();
     renderProject();
 
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http') && location.origin !== 'http://127.0.0.1:8416') {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
@@ -544,6 +550,12 @@
       const retainedDuration = currentDuration();
       renderDuration(retainedDuration); renderManualUnits(); renderResult(); rememberCalculatorSelection(); saveLocal();
     });
+    for (const [prefix, id] of [['calc','variantSelect'],['actual','actualVariant']]) {
+      $(prefix+'Ref').addEventListener('change', event => {
+        $(id).value = event.target.value;
+        $(id).dispatchEvent(new Event('change'));
+      });
+    }
     $('calculatorDiscount').addEventListener('change', event => {
       $('variantSelect').value = flashDiscountVariant(currentVariant().id, event.target.checked);
       renderResult(); rememberCalculatorSelection(); saveLocal();
@@ -1096,11 +1108,36 @@
     $(inputId).checked = visible && !variant.id.endsWith('-full');
   }
 
+  function referenceOptions(model, selected) {
+    if (!selected?.inputSeconds) return '';
+    return model.variants.filter(v => v.inputSeconds && v.resolution === selected.resolution)
+      .sort((a,b) => a.inputSeconds-b.inputSeconds)
+      .map(v => `<option value="${esc(v.id)}" ${v.id === selected.id ? 'selected' : ''}>${v.inputSeconds} с${v.billing.estimatedInput ? ' · расчёт' : ''}</option>`).join('');
+  }
+
+  function variantOptions(model, selected) {
+    return model.variants.map(v => {
+      const video = Boolean(v.inputSeconds);
+      const show = video && (v.inputSeconds === (selected.inputSeconds || 5) ||
+        !model.variants.some(x => x.resolution === v.resolution && x.inputSeconds === (selected.inputSeconds || 5)) && v.inputSeconds === 5);
+      const hide = (video && !show) || (isFlashVideoVariant(model,v) && !v.id.endsWith('-full')) ||
+        (v.billing.localQuote && v.id !== selected.id);
+      const label = video ? 'Omni · видео · '+v.resolution : v.label;
+      return `<option value="${esc(v.id)}" ${hide ? 'hidden' : ''} ${v.id === selected.id ? 'selected' : ''}>${esc(label)}</option>`;
+    }).join('');
+  }
+
+  function setReferenceOptions(prefix, model, selected) {
+    const options = referenceOptions(model, selected);
+    $(prefix+'RefField').classList.toggle('hidden', !options);
+    $(prefix+'Ref').innerHTML = options;
+  }
+
   function renderVariants(preferredVariantId = '') {
     const model = currentModel();
     if (!model) return;
     const selected = model.variants.find(variant => variant.id === preferredVariantId) || model.variants[0];
-    $('variantSelect').innerHTML = model.variants.map(variant => `<option value="${esc(variant.id)}" ${isFlashVideoVariant(model, variant) && !variant.id.endsWith('-full') ? 'hidden' : ''} ${variant.id === selected?.id ? 'selected' : ''}>${esc(variant.label)}</option>`).join('');
+    $('variantSelect').innerHTML = variantOptions(model, selected);
     $('variantField').classList.toggle('hidden', model.variants.length === 1 && /^(Стандартный режим|Hailuo MiniMax|Pika|Topaz AI 2\.5|Lip Sync|Act-One|Аватар)$/.test(model.variants[0].label));
   }
 
@@ -1154,6 +1191,8 @@
   function renderDuration(preferredDuration = 5) {
     const variant = currentVariant();
     if (!variant) return;
+    if (variant.inputSeconds) $('variantSelect').innerHTML = variantOptions(currentModel(), variant);
+    setReferenceOptions('calc', currentModel(), variant);
     const billing = variant.billing;
     const chips = $('durationChips');
     const rangeWrap = $('durationRangeWrap');
@@ -1376,7 +1415,11 @@
   function renderManualTariffVariants() {
     const model = manualTariffModel();
     if (!model) return;
-    const variants = model.variants;
+    const variants = [...model.variants].sort((a,b) => {
+      if (!a.inputSeconds && !b.inputSeconds) return 0;
+      if (!a.inputSeconds || !b.inputSeconds) return a.inputSeconds ? 1 : -1;
+      return a.resolution.localeCompare(b.resolution, 'en', {numeric:true}) || a.inputSeconds-b.inputSeconds;
+    });
     const previous = $('manualTariffVariant').value;
     const selected = variants.some(variant => variant.id === previous) ? previous : variants[0]?.id;
     $('manualTariffVariant').innerHTML = variants.map(variant => `<option value="${esc(variant.id)}" ${variant.id === selected ? 'selected' : ''}>${esc(variant.label)}</option>`).join('');
@@ -1534,7 +1577,7 @@
       if (!resolution) return null;
       return {
         modelId: 'syntx-seedance-25',
-        variantId: String(variantId).startsWith('omni-reference-')
+        variantId: /^(omni-reference-|cli-video)/.test(variantId)
           ? `omni-reference-${resolution}`
           : `k-frames-${resolution}`
       };
@@ -1544,7 +1587,7 @@
     if (seedance20) {
       const resolution = String(variantId).match(/(480|720|1080|4k)p?$/i)?.[1]?.toLowerCase();
       if (!resolution) return null;
-      return { modelId: 'syntx-seedance-20', variantId: `${seedance20[1] || 'pro'}-${resolution}` };
+      return { modelId: 'syntx-seedance-20', variantId: `${seedance20[1] || 'pro'}-${String(variantId).startsWith('cli-video') ? 'video-' : ''}${resolution}` };
     }
 
     const klingVariants = {
@@ -1670,6 +1713,10 @@
     $('resultMeta').innerHTML += calculationNoteMarkup(result.calculationNote);
     $('resultStatus').className = 'status ' + status;
     $('resultStatus').textContent = ['manual_duration_override', 'manual_tokens_per_second'].includes(result.pricingMode) ? '● свой тариф' : status === 'verified' ? '✓ verified' : status === 'unverified' ? '⚠ unverified' : '● manual';
+    if (result.quoteStatus) {
+      $('resultStatus').className = 'status ' + (result.quoteStatus === 'exact' ? 'verified' : 'manual');
+      $('resultStatus').textContent = result.quoteStatus === 'exact' ? '✓ Оценка CLI' : '≈ Расчёт';
+    }
   }
 
   function createNewProject() {
@@ -1881,6 +1928,9 @@
   }
 
   function recalcProjectItem(item) {
+    const key = [item.modelId,item.variantId,item.duration].join('::');
+    if (item.dreaminaSnapshot === key && Number.isFinite(item.rub) && !item.calcError) return item;
+    delete item.dreaminaSnapshot;
     normalizeProjectItem(item);
     item.calcError = '';
     try {
@@ -1889,6 +1939,7 @@
       item.units = result.units;
       item.name = result.model.name;
       item.variant = result.variant.label;
+      if (result.quoteStatus) item.dreaminaSnapshot = key;
       if (result.calculationNote) item.calculationNote = result.calculationNote;
       else delete item.calculationNote;
     } catch (error) {
@@ -1913,6 +1964,12 @@
   }
 
   function projectRow(item, index) {
+    if (item.dreaminaSnapshot && !pricing.models.some(m => m.id === item.modelId && m.variants.some(v => v.id === item.variantId))) {
+      const row = document.createElement('article');
+      row.className = 'project-editor';
+      row.innerHTML = `<strong>${esc(item.name)} · ${esc(item.variant)} · ${esc(item.duration)} сек</strong><span>Сохранённая цена за генерацию ${fmtMoney(item.rub)}. Для изменения нужен локальный снимок Dreamina.</span>`;
+      return row;
+    }
     normalizeProjectItem(item);
     const model = getProjectModel(item);
     const variant = getProjectVariant(item, model);
@@ -1944,7 +2001,8 @@
         </div>
         <div class="field project-wide">
           <label>Режим / качество</label>
-          <select class="project-variant">${model.variants.map(v => `<option value="${esc(v.id)}" ${isFlashVideoVariant(model, v) && !v.id.endsWith('-full') ? 'hidden' : ''} ${v.id === variant.id ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
+          <select class="project-variant">${variantOptions(model, variant)}</select>
+          ${variant.inputSeconds ? `<label>Длина исходного видео<select class="project-ref">${referenceOptions(model, variant)}</select></label>` : ''}
         </div>
         ${isFlashVideoVariant(model, variant) ? `<label class="discount-option project-wide"><input class="project-discount" type="checkbox" ${variant.id.endsWith('-full') ? '' : 'checked'}> Учитывать скидку</label>` : ''}
         <div class="field">
@@ -1968,7 +2026,7 @@
           </div>
         </div>
         <div class="field ${manualNeeded ? '' : 'hidden'} project-manual-field">
-          <label>Токенов SYNTX / генерацию</label>
+          <label>Кредитов или токенов за генерацию</label>
           <input class="project-manual" type="number" min="0.01" step="0.01" value="${manualNeeded ? esc(item.manualUnits || '') : ''}" placeholder="Указать расход">
         </div>
       </div>
@@ -2013,6 +2071,11 @@
       renderProject();
     });
 
+    row.querySelector('.project-ref')?.addEventListener('change', event => {
+      const select = row.querySelector('.project-variant');
+      select.value = event.target.value;
+      select.dispatchEvent(new Event('change'));
+    });
     row.querySelector('.project-variant').addEventListener('change', event => {
       const retainedDuration = item.duration;
       item.variantId = event.target.value;
@@ -2171,7 +2234,8 @@
 
     const variant = model.variants.find(item => item.id === actualDraft.variantId) || model.variants[0];
     actualDraft.variantId = variant.id;
-    $('actualVariant').innerHTML = model.variants.map(item => `<option value="${esc(item.id)}" ${isFlashVideoVariant(model, item) && !item.id.endsWith('-full') ? 'hidden' : ''} ${item.id === variant.id ? 'selected' : ''}>${esc(item.label)}</option>`).join('');
+    $('actualVariant').innerHTML = variantOptions(model, variant);
+    setReferenceOptions('actual', model, variant);
     updateFlashDiscount('actualDiscountField', 'actualDiscount', model, variant);
 
     actualDraft.duration = configureDurationSlider($('actualDurationRange'), $('actualDurationValue'), variant, actualDraft.duration || 5);
@@ -2293,7 +2357,7 @@
     $('projectPrivateContent').classList.toggle('hidden', !projectAccess);
     $('createProject').classList.toggle('hidden', !projectAccess);
     if (!projectAccess) return;
-    if (activeProject()) {
+    if (activeProject() && activeProject().status !== 'completed') {
       projectItems = projectItems.map(recalcProjectItem);
       syncActiveProjectState(false);
       window.AIVideoProjectStore.save(projects, activeProjectId);
@@ -2315,7 +2379,7 @@
     renderProjectMeta();
     const list = $('projectList');
     list.innerHTML = '';
-    projectItems.forEach((item, index) => list.appendChild(projectRow(item, index)));
+    if (activeProject().status !== 'completed') projectItems.forEach((item, index) => list.appendChild(projectRow(item, index)));
     renderActualDraft();
     renderActualList();
     renderTotals();
@@ -2515,6 +2579,33 @@
 
   function renderDataStatus(warning) {
     if (!pricing) return;
+    const local = pricing.dreaminaCheck;
+    $('dreaminaLocal').classList.toggle('hidden', !local);
+    if (local) {
+      const failed = local.failed || [];
+      const summary = local.checked ? [
+        'Dreamina · ' + formatProjectDate(local.checked),
+        local.count + ' из ' + local.total + ' оценок',
+        'Изменений с прошлой проверки: ' + local.changed.length,
+        'Ошибок: ' + failed.length
+      ].join(' · ') : '';
+      $('dreaminaLocalStatus').textContent = [summary,local.warning].filter(Boolean).join(' · ');
+      $('dreaminaLocalDetails').textContent = [
+          ...(local.grid ? [
+            'Проверяем минимум, максимум и каждые 5 с. Остальные длительности рассчитываем между соседними оценками.',
+            'Для Omni Reference проверяем видео на 5, 10 и 15 с.',
+            'Полных серий — ' + local.grid.complete + ' · с переменной ставкой — ' + local.grid.nonlinear.length,
+            ...local.grid.nonlinear.map(([m,v,ds]) => m+' · '+v+' · отклонения на '+ds+' с'),
+            ...local.grid.differences.map(([m,v,d,old,units]) => m+' · '+v+' · '+d+' с · расчёт '+old+' → оценка '+units)
+          ] : []),
+        ...(local.missing || []).map(m => 'Нет в каталоге · ' + m),
+        ...failed.map(f => f.title + ' · цена неизвестна · ' + f.reason + (f.retained != null ? ' · сохранено ' + f.retained : '')),
+        ...(local.changed || []).map(c => c.title + ' · ' + c.from + ' → ' + c.to),
+        ...(local.changes || []).map(c => c.model + ' · ' + c.variant + ' · ' + c.duration + ' с · база ' + c.old + ' → ' + c.units),
+        'Вне проверки: повышение Draft, постобработка и Dreamina Plus.',
+        'Нет сопоставления: ' + (local.unmapped || []).join(', ')
+      ].join('\n');
+    }
     $('dataStatus').textContent = `pricing.json: ${pricing.dataVersion} · ${pricing.updated} · источник загрузки: ${pricingSource}${warning ? ' · fallback: ' + warning : ''}`;
     renderUnitPrices();
   }
@@ -2537,7 +2628,7 @@
     button.textContent = 'Обновляю…';
     try {
       const loaded = await window.AIVideoPricing.loadPricing(true);
-      basePricing = loaded.data;
+      basePricing = await window.AIVideoPricing.localPricing(loaded.data);
       rebuildPricingWithCustomServices();
       pricingSource = loaded.source;
       renderDataStatus(loaded.warning);
@@ -2654,7 +2745,7 @@
     downloadJson({
       type: 'ai-video-calc-tariffs',
       schemaVersion: 1,
-      appVersion: '4.5',
+      appVersion: '4.6',
       exportedAt: new Date().toISOString(),
       providers
     }, 'ai-video-calc-tariffs.json');
@@ -2755,14 +2846,14 @@
   function exportData() {
     syncActiveProjectState(false);
     const payload = {
-      app: 'AI VIDEO CALC 4.5',
+      app: 'AI VIDEO CALC 4.6',
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       settings,
       activeProjectId,
       projects
     };
-    downloadJson(payload, 'ai-video-calc-v4.5-data.json');
+    downloadJson(payload, 'ai-video-calc-v4.6-data.json');
   }
 
   async function importData(event) {

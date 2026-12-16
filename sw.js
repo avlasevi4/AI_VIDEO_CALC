@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-video-calc-v4.5-seedance25flashvideo-20261124';
+const CACHE_NAME = 'ai-video-calc-v4.6-public-20261216';
 const ASSETS = [
   './',
   './index.html',
@@ -22,10 +22,11 @@ self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('ai-video-calc-') && key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET') return;
+  if (event.request.method !== 'GET' || !event.request.url.startsWith(self.registration.scope)) return;
+  if (new URL(event.request.url).pathname.endsWith('/pricing.dreamina.local.json')) return;
   event.respondWith(fetch(event.request).then(response => {
     const copy = response.clone();
     caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy)).catch(() => {});
