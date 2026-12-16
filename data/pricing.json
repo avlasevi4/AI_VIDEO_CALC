@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "dataVersion": "4.5.0-2026-11-24",
-  "updated": "2026-11-24",
+  "dataVersion": "4.5.0-2026-12-08",
+  "updated": "2026-12-08",
   "baseTariffDate": "2026-09-19",
   "currency": "RUB",
   "providers": {
@@ -54,6 +54,13 @@
     "snapshotAt": "2026-09-19",
     "note": "Локальный прототип проверяет структуру базы, контрольные значения и доступность источников. Чтение содержимого внешних страниц может блокироваться CORS; полная автоматическая сверка предназначена для GitHub Actions.",
     "sources": [
+      {
+        "id": "kling-o1-official-guide",
+        "title": "Kling Video O1 User Guide",
+        "url": "https://kling.ai/quickstart/klingai-video-o1-user-guide",
+        "kind": "official-rate",
+        "checkedAt": "2026-12-08"
+      },
       {
         "id": "kling-3-official-guide",
         "title": "Kling 3.0 official user guide",
@@ -384,14 +391,15 @@
     {
       "id": "kling-o1-old",
       "provider": "kling",
-      "name": "Kling O1 OMNI (old)",
+      "name": "Kling O1 OMNI",
       "status": "manual",
-      "verifiedAt": "2026-08-19",
-      "sourceNote": "Перенесено из v1.2.",
+      "verifiedAt": "2026-12-08",
+      "sourceId": "kling-o1-official-guide",
+      "sourceNote": "Тарифы с входным видео сверены с руководством Kling. Ставка 720p подтверждена списанием 90 кредитов за 10 секунд через Kling CLI.",
       "variants": [
         {
           "id": "720-na",
-          "label": "720p · без аудио",
+          "label": "Без входного видео · 720p",
           "resolution": "720p",
           "audio": "Без аудио",
           "billing": {
@@ -406,7 +414,7 @@
         },
         {
           "id": "1080-na",
-          "label": "1080p · без аудио",
+          "label": "Без входного видео · 1080p",
           "resolution": "1080p",
           "audio": "Без аудио",
           "billing": {
@@ -417,6 +425,30 @@
               "max": 15,
               "step": 1
             }
+          }
+        },
+        {
+          "id": "video-input-720",
+          "label": "С входным видео · 720p",
+          "resolution": "720p",
+          "audio": "—",
+          "status": "verified",
+          "billing": {
+            "type": "rate_per_second",
+            "unitsPerSecond": 9,
+            "durationRange": { "min": 3, "max": 10, "step": 1 }
+          }
+        },
+        {
+          "id": "video-input-1080",
+          "label": "С входным видео · 1080p",
+          "resolution": "1080p",
+          "audio": "—",
+          "status": "verified",
+          "billing": {
+            "type": "rate_per_second",
+            "unitsPerSecond": 12,
+            "durationRange": { "min": 3, "max": 10, "step": 1 }
           }
         }
       ]
