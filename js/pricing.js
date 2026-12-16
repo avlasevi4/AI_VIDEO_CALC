@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const CACHE_KEY = 'ai-video-calc-v2-pricing-cache';
-  const PRICING_URL = './data/pricing.json?v=4.6.0';
+  const PRICING_URL = './data/pricing.json?v=4.7.0';
   const DREAMINA_SEEDANCE_25_MODELS = new Set([
     'dreamina-seedance-25',
     'dreamina-plus-seedance-25'
@@ -152,7 +152,7 @@
       return {id:'dreamina-'+slug, name, provider:'dreamina', variants};
     });
     const data = mergeDreamina(base, {schemaVersion:2, models, published:true});
-    data.baseTariffDate = '2026-12-15';
+    if (!data.baseTariffDate || data.baseTariffDate < '2026-12-15') data.baseTariffDate = '2026-12-15';
     return data;
   }
 

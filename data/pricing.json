@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "dataVersion": "4.5.0-2026-12-08",
-  "updated": "2026-12-08",
-  "baseTariffDate": "2026-09-19",
+  "dataVersion": "4.7.0-2026-12-16",
+  "updated": "2026-12-16",
+  "baseTariffDate": "2026-12-16",
   "currency": "RUB",
   "providers": {
     "kling": {
@@ -856,6 +856,202 @@
         { "id": "edit-480", "label": "Edit · 480p", "resolution": "480p", "audio": "—", "billing": { "type": "manual_required", "durationRange": { "min": 1, "max": 60, "step": 1, "generic": true } }, "status": "manual" },
         { "id": "edit-720", "label": "Edit · 720p", "resolution": "720p", "audio": "—", "billing": { "type": "manual_required", "durationRange": { "min": 1, "max": 60, "step": 1, "generic": true } }, "status": "manual" },
         { "id": "edit-1080", "label": "Edit · 1080p", "resolution": "1080p", "audio": "—", "billing": { "type": "manual_required", "durationRange": { "min": 1, "max": 60, "step": 1, "generic": true } }, "status": "manual" }
+      ]
+    },
+    {
+      "id": "syntx-happywan",
+      "provider": "syntex",
+      "name": "HappyWan Basic",
+      "status": "verified",
+      "verifiedAt": "2026-12-16",
+      "sourceId": "syntx-video-catalog",
+      "sourceNote": "Оценки SYNTX от 16.12.2026 для режима Text to Video с нативным аудио, 16:9. Проверены 2, 4, 5 с и далее каждые 5 с до 45 с.",
+      "variants": [
+        {
+          "id": "t2v-480p",
+          "label": "Текст → видео · 480p",
+          "resolution": "480p",
+          "audio": "нативное",
+          "status": "verified",
+          "billing": {
+            "type": "rate_per_second",
+            "unitsPerSecond": 4,
+            "durationRange": {
+              "min": 2,
+              "max": 45,
+              "step": 1
+            },
+            "confirmedDurations": [
+              2,
+              4,
+              5,
+              10,
+              15,
+              20,
+              25,
+              30,
+              35,
+              40,
+              45
+            ]
+          }
+        },
+        {
+          "id": "t2v-720p",
+          "label": "Текст → видео · 720p",
+          "resolution": "720p",
+          "audio": "нативное",
+          "status": "verified",
+          "billing": {
+            "type": "rate_per_second",
+            "unitsPerSecond": 8,
+            "durationRange": {
+              "min": 2,
+              "max": 45,
+              "step": 1
+            },
+            "confirmedDurations": [
+              2,
+              4,
+              5,
+              10,
+              15,
+              20,
+              25,
+              30,
+              35,
+              40,
+              45
+            ]
+          }
+        },
+        {
+          "id": "t2v-1080p",
+          "label": "Текст → видео · 1080p",
+          "resolution": "1080p",
+          "audio": "нативное",
+          "status": "verified",
+          "billing": {
+            "type": "rate_per_second",
+            "unitsPerSecond": 16,
+            "durationRange": {
+              "min": 2,
+              "max": 45,
+              "step": 1
+            },
+            "confirmedDurations": [
+              2,
+              4,
+              5,
+              10,
+              15,
+              20,
+              25,
+              30,
+              35,
+              40,
+              45
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "syntx-happywan-prime",
+      "provider": "syntex",
+      "name": "HappyWan Prime",
+      "status": "verified",
+      "verifiedAt": "2026-12-16",
+      "sourceId": "syntx-video-catalog",
+      "sourceNote": "Оценки SYNTX от 16.12.2026 для режима Text to Video с нативным аудио, 16:9. Проверены 2, 4, 5 с и далее каждые 5 с до 45 с.",
+      "variants": [
+        {
+          "id": "t2v-480p",
+          "label": "Текст → видео · 480p",
+          "resolution": "480p",
+          "audio": "нативное",
+          "status": "verified",
+          "billing": {
+            "type": "rate_per_second",
+            "unitsPerSecond": 5,
+            "durationRange": {
+              "min": 2,
+              "max": 45,
+              "step": 1
+            },
+            "confirmedDurations": [
+              2,
+              4,
+              5,
+              10,
+              15,
+              20,
+              25,
+              30,
+              35,
+              40,
+              45
+            ]
+          }
+        },
+        {
+          "id": "t2v-720p",
+          "label": "Текст → видео · 720p",
+          "resolution": "720p",
+          "audio": "нативное",
+          "status": "verified",
+          "billing": {
+            "type": "rate_per_second",
+            "unitsPerSecond": 10,
+            "durationRange": {
+              "min": 2,
+              "max": 45,
+              "step": 1
+            },
+            "confirmedDurations": [
+              2,
+              4,
+              5,
+              10,
+              15,
+              20,
+              25,
+              30,
+              35,
+              40,
+              45
+            ]
+          }
+        },
+        {
+          "id": "t2v-1080p",
+          "label": "Текст → видео · 1080p",
+          "resolution": "1080p",
+          "audio": "нативное",
+          "status": "verified",
+          "billing": {
+            "type": "rate_per_second",
+            "unitsPerSecond": 20,
+            "durationRange": {
+              "min": 2,
+              "max": 45,
+              "step": 1
+            },
+            "confirmedDurations": [
+              2,
+              4,
+              5,
+              10,
+              15,
+              20,
+              25,
+              30,
+              35,
+              40,
+              45
+            ]
+          }
+        }
       ]
     },
     {

@@ -74,7 +74,7 @@ const bridge = `
     changeDisplayCurrency, changeDreaminaPlusVisibility, synchronizeCloudTariffs,
     sharedTariffs, applySharedTariffs, visibleProviderIds, providerOptions,
     normalizeProjectItem, renderManualTariffEditor, renderDisplayPreferences,
-    toggleSyntexComparison, configureDurationSlider, syntexComparison,
+    toggleSyntexComparison, configureDurationSlider, syntexComparison, syntexItemsComparison,
     isFlashVideoVariant, flashDiscountVariant, updateFlashDiscount
   };
 `;
@@ -193,4 +193,42 @@ app.changeDreaminaPlusVisibility(false);
 assert.equal(app.settings.showDreaminaPlus,true,'guest cannot change owner preference');
 assert.equal(app.settings.sharedTariffsUpdatedAt,timestamp);
 assert.equal(app.visibleProviderIds().includes('dreamina-plus'),false,'guest never receives the private provider');
-console.log('Application preferences, display-only costs and owner cloud settings tests OK');
+// Use the public Dreamina variants and the same handlers as the orange buttons.
+await load('../js/pricing.js');
+context.window.location = {origin:'https://avlasevi4.github.io'};
+const published = await context.window.AIVideoPricing.localPricing(pricing);
+app.setup(published,project);
+Object.assign(app.settings,{syntexPackageRub:1690,syntexPackageTokens:680,manualTokenTariffs:{}});
+for (const [suffix,rates] of [['',[4,8,16]],['-prime',[5,10,20]]]) {
+  const id='dreamina-happywan'+suffix;
+  const target='syntx-happywan'+suffix;
+  for(const [i,res] of ['480p','720p','1080p'].entries()){
+    const variant='t2v-'+res;
+    const tariff=published.models.find(m=>m.id===target).variants.find(v=>v.id===variant);
+    assert.equal(tariff.billing.durationRange.min,2);
+    assert.equal(tariff.billing.durationRange.max,45);
+    assert.ok(published.models.find(m=>m.id===id).variants.some(v=>v.id==='cli-'+variant));
+    for(let d=2;d<=45;d++){
+      assert.equal(app.syntexComparison(target,variant,d).units,rates[i]*d);
+      if(d<4)continue;
+      const quote=app.syntexComparison(id,'cli-'+variant,d);
+      assert.equal(quote.units,rates[i]*d);
+      assert.ok(Math.abs(quote.rub-rates[i]*d*1690/680)<1e-8);
+    }
+    for(const mode of ['video5','video10','video15','first','frames','image']){
+      assert.ok(app.syntexComparison(id,'cli-'+mode+'-'+res,10).error);
+    }
+  }
+}
+const basic={modelId:'dreamina-happywan',variantId:'cli-t2v-720p',duration:10,qty:2,generationsPerVideo:3};
+const prime={modelId:'dreamina-happywan-prime',variantId:'cli-t2v-1080p',duration:5,qty:1,generationsPerVideo:1};
+assert.equal(app.syntexItemsComparison([basic,prime],true).units,580);
+assert.equal(app.syntexItemsComparison([basic,prime],false).units,180);
+const partial=app.syntexItemsComparison([basic,{...prime,variantId:'cli-video5-1080p'}],false);
+assert.equal(partial.units,80);
+assert.equal(partial.missing,1);
+app.settings.manualTokenTariffs['syntx-happywan::t2v-720p']={unitsByDuration:{10:87}};
+assert.equal(app.syntexComparison(basic.modelId,basic.variantId,10).units,87);
+assert.equal(app.syntexComparison('dreamina-happywan-prime',basic.variantId,10).units,100);
+assert.equal(JSON.stringify(project),before);
+console.log('Application preferences, display-only costs, cloud settings and HappyWan comparisons OK');

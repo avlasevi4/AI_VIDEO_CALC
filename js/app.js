@@ -1572,6 +1572,16 @@
     if (!sourceModel) return null;
     if (sourceModel.provider === 'syntex') return { modelId, variantId };
 
+    if (modelId === 'dreamina-happywan' || modelId === 'dreamina-happywan-prime') {
+      const text = /^cli-t2v-(480p|720p|1080p)$/.exec(variantId);
+      if (!text) return null;
+      const targetId = modelId.replace('dreamina-', 'syntx-');
+      const targetVariant = 't2v-' + text[1];
+      const target = pricing.models.find(m => m.id === targetId && m.provider === 'syntex');
+      if (!target?.variants.some(v => v.id === targetVariant)) return null;
+      return { modelId: targetId, variantId: targetVariant };
+    }
+
     if (/^dreamina(?:-plus)?-seedance-25$/.test(modelId)) {
       const resolution = String(variantId).match(/(480|720|1080)p?$/)?.[1];
       if (!resolution) return null;
@@ -2745,7 +2755,7 @@
     downloadJson({
       type: 'ai-video-calc-tariffs',
       schemaVersion: 1,
-      appVersion: '4.6',
+      appVersion: '4.7',
       exportedAt: new Date().toISOString(),
       providers
     }, 'ai-video-calc-tariffs.json');
@@ -2846,14 +2856,14 @@
   function exportData() {
     syncActiveProjectState(false);
     const payload = {
-      app: 'AI VIDEO CALC 4.6',
+      app: 'AI VIDEO CALC 4.7',
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       settings,
       activeProjectId,
       projects
     };
-    downloadJson(payload, 'ai-video-calc-v4.6-data.json');
+    downloadJson(payload, 'ai-video-calc-v4.7-data.json');
   }
 
   async function importData(event) {
