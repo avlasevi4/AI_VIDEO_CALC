@@ -47,7 +47,6 @@
   }
 
   function readPackage(id, s = {}, pricing) {
-    if (id === 'dreamina-plus') return { price:100, currency:'RUB', units:10500, preset:'plus' };
     const defaults = packages[id];
     if (!defaults || !Object.hasOwn(packages, id)) {
       const provider = pricing?.providers?.[id];
@@ -141,6 +140,7 @@
     if (!['both','estimate','actual'].includes(scope) || project.deletedAt || provider === 'dreamina-plus') {
       throw Error('Пересчёт недоступен');
     }
+    if (project.meta?.costOnly && scope !== 'actual') throw Error('В режиме по себестоимости пересчитываются только расходы');
     const before = calculateProject(project.items, project.meta, project.actualItems);
     let count = 0, skipped = 0;
     const updated = {...project};
@@ -209,14 +209,19 @@
     if (!model) throw new Error('Модель не найдена');
     const selected = model.variants.find(v => v.id === variantId);
     if (!selected && String(variantId).startsWith('cli-')) throw Error('Для этой позиции нужен локальный снимок Dreamina');
+    if (!selected && model.provider==='syntex') throw Error('Для этого режима SYNTX нет цены');
     const variant = selected || model.variants[0];
     const tariffKey = `${model.id}::${variant.id}`;
     const storedTariff = settings.manualTokenTariffs?.[tariffKey];
-    const manualTokensPerSecond = Math.max(0, safeNumber(typeof storedTariff === 'object' ? storedTariff?.unitsPerSecond : storedTariff, 0));
     const normalizedDuration = safeNumber(duration, 5);
     const inherited = variant.alias && settings.manualTokenTariffs?.[model.id+'::'+variant.alias];
+    const rateOverride = storedTariff ?? (model.provider==='syntex' ? inherited : null);
+    const manualTokensPerSecond = Math.max(0, safeNumber(typeof rateOverride === 'object' ? rateOverride?.unitsPerSecond : rateOverride, 0));
+    // O1 image/video used to be manual-only. Retain the user's per-duration prices.
+    const manualO1 = model.id==='syntx-kling' && ['o1-i2v','o1-v2v'].includes(variant.id)
+      ? settings.syntexManualUnits?.[tariffKey+'::'+normalizedDuration] : undefined;
     const manualDurationUnits = Math.max(0, safeNumber(storedTariff?.unitsByDuration?.[String(normalizedDuration)]
-      ?? inherited?.unitsByDuration?.[String(normalizedDuration)], 0));
+      ?? inherited?.unitsByDuration?.[String(normalizedDuration)] ?? manualO1, 0));
     if (manualDurationUnits > 0) {
       const unitRub = unitPriceRub(model.provider, settings, pricing);
       return {
@@ -254,10 +259,18 @@
       const c = variant.catalog;
       units = billableUnits(variant.billing, normalizedDuration, manualUnits);
       const measured = c.samples[normalizedDuration];
-      const refs = inputLengths || (variant.inputSeconds ? [variant.inputSeconds] : []);
+      const expectedInput = c.matchInput ? normalizedDuration : variant.inputSeconds;
+      const refs = inputLengths?.length ? inputLengths : (expectedInput ? [expectedInput] : []);
+      if (model.provider==='syntex' && (!Array.isArray(refs) || refs.length>c.maxRefs ||
+          !refs.every(n=>Number.isInteger(n) && n>0) || refs.reduce((a,b)=>a+b,0)!==expectedInput)) {
+        throw Error('Длина исходного видео не совпадает с выбранным тарифом SYNTX');
+      }
       const exact = Boolean(measured && measured.join('+') === refs.join('+'));
       quoteStatus = exact ? 'exact' : 'estimate';
-      quoteNote = (exact ? 'Оценка ' : 'По формуле · ') + (model.provider === 'kling' ? 'Kling' : 'Dreamina · 16:9') +
+      if (model.provider==='syntex') {
+        const date = (c.previousDates?.[normalizedDuration] || c.checked).split('-').reverse().join('.');
+        quoteNote = (exact ? 'Оценка SYNTX' : 'По формуле SYNTX')+' · '+date;
+      } else quoteNote = (exact ? 'Оценка ' : 'По формуле · ') + (model.provider === 'kling' ? 'Kling' : 'Dreamina · 16:9') +
         ' · 18.12.2026' + (c.promo ? ' · акция' : '') + (c.id==='30v' ? ' · ставка в руководстве отличается' : '');
     } else if (quote && quote.type !== 'manual_required') {
       const exact = quote.confirmedDurations.includes(normalizedDuration);
@@ -298,7 +311,8 @@
   }
 
   function calculateProject(items, meta = {}, actualItems = []) {
-    const normalized = items.map(item => ({
+    const costOnly = meta.costOnly === true;
+    const normalized = (costOnly ? [] : items).map(item => ({
       ...item,
       qty: Math.max(1, Math.round(safeNumber(item.qty, 1))),
       generationsPerVideo: Math.max(1, Math.min(30, Math.round(safeNumber(item.generationsPerVideo ?? item.extraQty, 1)))),
@@ -312,7 +326,7 @@
     const reserve = normalized.reduce((sum, item) => sum + item.rub * item.qty * (item.generationsPerVideo - 1), 0);
 
     const includeImages = Boolean(meta.includeImages);
-    const plannedImages = includeImages ? Math.max(0, Math.round(safeNumber(meta.plannedImages, 0))) : 0;
+    const plannedImages = includeImages && !costOnly ? Math.max(0, Math.round(safeNumber(meta.plannedImages, 0))) : 0;
     const actualImages = includeImages ? Math.max(0, Math.round(safeNumber(meta.actualImages, 0))) : 0;
     const imageUnitRub = Math.max(0, safeNumber(meta.imageUnitRub, 5));
     const plannedImageCost = plannedImages * imageUnitRub;
@@ -324,11 +338,13 @@
     const laborPerVideoRub = Math.max(0, safeNumber(meta.laborPerVideoRub, 250));
     const laborCost = readyVideos * laborPerVideoRub;
     const calculatedPrice = estimateCost + laborCost;
-    const priceMode = meta.priceMode === 'custom' ? 'custom' : 'calculated';
+    // Legacy custom quotes may use rounding. New fixed fees are the entire agreed amount.
+    const priceMode = ['fixed','custom'].includes(meta.priceMode) ? meta.priceMode : 'calculated';
     const customQuotedPrice = Math.max(0, safeNumber(meta.customQuotedPrice, 0));
-    const priceBeforeRounding = priceMode === 'custom' && customQuotedPrice > 0 ? customQuotedPrice : calculatedPrice;
-    const priceRounding = ['up', 'down'].includes(meta.priceRounding) ? meta.priceRounding : 'none';
-    const quotedPrice = priceRounding === 'up'
+    const hasPrice = !costOnly && (priceMode !== 'fixed' || customQuotedPrice > 0);
+    const priceBeforeRounding = priceMode === 'fixed' || (priceMode === 'custom' && customQuotedPrice > 0) ? customQuotedPrice : calculatedPrice;
+    const priceRounding = priceMode !== 'fixed' && ['up', 'down'].includes(meta.priceRounding) ? meta.priceRounding : 'none';
+    const quotedPrice = !hasPrice ? null : priceRounding === 'up'
       ? Math.ceil(priceBeforeRounding / 100) * 100
       : priceRounding === 'down'
         ? Math.floor(priceBeforeRounding / 100) * 100
@@ -337,10 +353,11 @@
     const actualVideoCost = actualItems.reduce((sum, item) => sum + Math.max(0, safeNumber(item.rub, 0)), 0);
     const actualVideoGenerations = actualItems.length;
     const actualCost = actualVideoCost + actualImageCost;
-    const variance = actualCost - estimateCost;
-    const actualProfit = quotedPrice - actualCost;
+    const variance = costOnly ? null : actualCost - estimateCost;
+    const actualProfit = hasPrice ? quotedPrice - actualCost : null;
 
     return {
+      costOnly, hasPrice,
       base,
       reserve,
       videoEstimate,
@@ -367,7 +384,7 @@
       actualVideoGenerations,
       actualCost,
       variance,
-      plannedProfit: laborCost,
+      plannedProfit: hasPrice ? quotedPrice - estimateCost : null,
       actualProfit
     };
   }

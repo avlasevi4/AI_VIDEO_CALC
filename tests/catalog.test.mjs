@@ -12,8 +12,8 @@ for(const m of db.models){
   assert.equal(new Set(m.variants.map(v=>v.id)).size,m.variants.length,m.id);
   for(const v of m.variants.filter(v=>v.archive))assert.ok(v.replacement,m.id+'/'+v.id);
 }
-assert.deepEqual(JSON.parse(JSON.stringify(db.models.filter(m=>!['dreamina','kling'].includes(m.provider)))),
-  raw.models.filter(m=>!['dreamina','kling'].includes(m.provider)));
+assert.deepEqual(JSON.parse(JSON.stringify(db.models.filter(m=>!['dreamina','kling'].includes(m.provider) && !raw.syntexCatalog.rows.some(row=>row.modelId===m.id)))),
+  raw.models.filter(m=>!['dreamina','kling'].includes(m.provider) && !raw.syntexCatalog.rows.some(row=>row.modelId===m.id)));
 const counts={Kling:0,Dreamina:0,offers:0};
 for (const row of raw.videoCatalog.rows){
   const model=db.models.find(m=>m.variants.some(v=>v.catalog?.id===row.id));
@@ -53,4 +53,26 @@ assert.throws(()=>price('kling-o1-old','720-na',7));
 assert.equal(price('dreamina-seedance-25','cli-video5-720p',10).units,435);
 assert.equal(price('dreamina-seedance-25','cli-frames-720p',10,{manualTokenTariffs:{'dreamina-seedance-25::720p':{unitsByDuration:{10:301}}}}).units,301);
 assert.equal(price('kling-45','t2v-1080',10,{manualTokenTariffs:{'kling-45::t2v-1080':{unitsByDuration:{10:135}}}}).units,135);
-console.log('Catalog checks passed',counts);
+const checked={Kling:0, HappyWan:0, Seedance:0};
+for (const row of raw.syntexCatalog.rows) {
+  for (const [mode,key,quality,input,points] of row.samples) {
+    const id=row.flat ? key : key+(input||'')+'-'+quality.split(' ')[0].toLowerCase();
+    for (const [duration,price] of points) {
+      const result=calculateSelection(db,{},row.modelId,id,duration,0,input ? [input] : []);
+      const which=[row.name,mode,quality,input,duration].join(' · ');
+      assert.equal(result.units,price,which);
+      assert.equal(result.quoteStatus,'exact',which);
+      checked[row.name.split(' ')[0]]++;
+    }
+  }
+}
+assert.deepEqual(checked,{Kling:299,HappyWan:264,Seedance:30});
+for (const id of ['syntx-seedance-20','syntx-seedance-25']){
+  assert.deepEqual(structuredClone(db.models.find(m=>m.id===id)), raw.models.find(m=>m.id===id));
+}
+assert.throws(()=>price('syntx-kling-40','video10-480p',5));
+assert.throws(()=>calculateSelection(db,{},'syntx-kling-40','video10-720p',5,0,[5]));
+assert.equal(price('syntx-kling','o1-v2v',10,{syntexManualUnits:{'syntx-kling::o1-v2v::10':112}}).units,112);
+assert.ok(!db.providers['dreamina-plus']);
+assert.ok(!db.models.some(m=>m.provider==='dreamina-plus'));
+console.log('Catalog checks passed',counts,'SYNTX',checked);

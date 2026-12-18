@@ -2,8 +2,7 @@
   'use strict';
   function normalize(value = {}) {
     return {
-      displayCurrency: value.displayCurrency === 'USD' ? 'USD' : 'RUB',
-      showDreaminaPlus: value.showDreaminaPlus !== false
+      displayCurrency: value.displayCurrency === 'USD' ? 'USD' : 'RUB'
     };
   }
   function formatMoney(rub, settings = {}, maximumFractionDigits = 2) {
@@ -15,8 +14,5 @@
     const value = usd ? amount / rate : amount;
     return value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits }) + (usd ? ' $' : ' ₽');
   }
-  function showPrivateProvider(isOwner, settings) {
-    return Boolean(isOwner) && normalize(settings).showDreaminaPlus;
-  }
-  window.AIVideoPreferences = Object.freeze({ normalize, formatMoney, showPrivateProvider });
+  window.AIVideoPreferences = Object.freeze({ normalize, formatMoney });
 })();

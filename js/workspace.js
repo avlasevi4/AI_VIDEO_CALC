@@ -16,7 +16,7 @@
     let projectKey='', stage='actual', filter='all', page='catalog', service='kling', expanded='', catalogChoice='';
     let undoTimer, pendingTransfer;
     const names = {calc:'variantSelect',actual:'actualVariant'};
-    const formattedUnit = id=>id==='syntex' || api.data().providers[id]?.custom || id==='dreamina-plus' ? 'ток.' : 'кр.';
+    const formattedUnit = id=>id==='syntex' || api.data().providers[id]?.custom ? 'ток.' : 'кр.';
     const current = side=>api.selection(side);
     function inputs(side,v) {
       if (!v?.inputSeconds) return [];
@@ -42,8 +42,8 @@
       if (!v || !model) return;
       const holder=$(side+'Choices'), select=$(names[side]);
       const field=select.parentElement;
-      field.classList.toggle('split-choice',Boolean(v.catalog));
-      const custom=Boolean(v.catalog);
+      const custom=Boolean(v.catalog && !v.catalog.flat);
+      field.classList.toggle('split-choice',custom);
       select.hidden=custom;
       field.querySelector('label').hidden=custom;
       $(side+'RefField').hidden=custom;
@@ -69,7 +69,7 @@
           '<button type="button" aria-label="Уменьшить длину видео '+(i+1)+'" data-bump="-1" '+(n<=min?'disabled':'')+'>−</button>'+
           '<input type="number" inputmode="numeric" id="'+side+'Input'+i+'" data-ref="'+i+'" min="'+min+'" max="'+(n+room)+'" value="'+n+'">'+
           '<button type="button" aria-label="Увеличить длину видео '+(i+1)+'" data-bump="1" '+(room<=0?'disabled':'')+'>+</button></div>'+
-          (refs.length>1?'<button class="quiet" aria-label="Убрать видео '+(i+1)+'" type="button" data-remove="'+i+'">×</button>':'')+'</div>').join('')+
+          (refs.length>1?'<button class="quiet" aria-label="Убрать видео '+(i+1)+'" type="button" data-remove="'+i+'">'+api.removeIcon+'</button>':'')+'</div>').join('')+
           '<small>Сумма '+sum(refs)+' из '+max+' с'+(v.catalog.mode.startsWith('Монтаж')?' · результат равен исходнику':'')+'</small></div>':'';
       let extra='';
       if(v.catalog.offer && api.offerOpen()) extra='<label class="offer"><input type="checkbox" data-offer '+(v.catalog.promo?'checked':'')+'>Применить акцию Kling до 21.12, если доступна в аккаунте</label>';
@@ -133,7 +133,9 @@
       const duration=refs.length?refs.join(' + ')+' с входа · '+d+' с выхода':d+' с результата';
       const source=manual?'Свой тариф':result.quoteStatus==='exact'?'Проверено':result.quoteStatus==='estimate'?'По формуле':v.status==='unverified'?'Предварительно':'Тариф';
       const parts=extra?'<div class="time-chart" aria-hidden="true"><i style="flex:'+d+'"></i><b style="flex:'+input+'"></b>'+(extra>input?'<em style="flex:'+(extra-input)+'"></em>':'')+'</div>':'';
-      const detail=manual||!c ? duration : (d+extra)+' с × '+c.rate+' '+unit+(c.hdr?' + HDR '+c.hdr+' × '+d:'');
+      const detail=manual||!c ? duration : c.matchInput ? d+' с исходника × '+num(c.rate,2)+' '+unit :
+        input && c.inputRate && c.inputRate!==c.rate ? d+' × '+num(c.rate,2)+' + '+input+' × '+num(c.inputRate,2)+' '+unit :
+        (d+extra)+' с × '+num(c.rate,2)+' '+unit+(c.hdr?' + HDR '+c.hdr+' × '+d:'');
       return '<div class="cost-overline"><strong>'+num(units,3)+' '+unit+'</strong><span>'+source+'</span></div>'+parts+
         (extra?'<div class="time-key"><span>Выход '+d+' с</span><span>Вход '+refs.join(' + ')+' с</span>'+(extra>input?'<span>Минимум +'+(extra-input)+' с</span>':'')+'</div>':'')+
         row(manual?'Условия':c?'Расчёт':providerName(model.provider),detail)+
@@ -161,9 +163,10 @@
     function last(){
       const items=api.records(), item=items.at(-1);
       $('expenseCount').textContent='· '+items.length;
-      $('repeatLast').disabled=!item;
-      $('repeatPrice').textContent=item?money(item.rub):'—';
-      $('lastExpense').textContent=item?'Последняя запись · '+(item.modelName||item.modelId)+' · '+item.duration+' с · '+money(item.rub):'После первой записи станет доступен точный повтор.';
+      const archived = item && api.retiredExpense(item);
+      $('repeatLast').disabled=!item || Boolean(archived);
+      $('repeatPrice').textContent=archived?'Архив':item?money(item.rub):'—';
+      $('lastExpense').textContent=item?'Последняя запись · '+(item.modelName||item.modelId)+' · '+item.duration+' с · '+money(item.rub):'После первой записи её можно будет повторить по той же цене.';
     }
     function clearUndo(){
       clearTimeout(undoTimer);$('expenseUndo').hidden=true;$('expenseUndo').querySelector('button').onclick=null;
@@ -201,6 +204,7 @@
       $('noProjects').hidden=count>0;
       all('[data-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.filter===filter)));
     }
+    const privateCost=()=>api.project()?.meta?.costOnly===true;
     function project(){
       const p=api.project(), key=p?p.id+'-'+p.status:'';
       const changed=key!==projectKey;
@@ -213,6 +217,7 @@
         up();
       }
       if (!p) {history();return;}
+      if (privateCost() && stage==='estimate') stage='actual';
       const done=p.status==='completed';
       const read=$('savedEstimate');
       read.hidden=!done||stage!=='estimate';
@@ -235,7 +240,9 @@
     function totals(t){
       $('expenseBadge').textContent=money(t.actualCost);
       $('estimateBadge').textContent=money(t.estimateCost);
-      $('outcomeBadge').textContent=t.actualVideoGenerations||t.actualImages?money(t.actualProfit):'План и факт';
+      const showProfit=t.hasPrice && (t.actualVideoGenerations>0 || t.actualImages>0);
+      $('outcomeBadge').textContent=t.costOnly?'Себестоимость':showProfit?money(t.actualProfit):'План и факт';
+      $('outcomeBadge').classList.toggle('negative-value',showProfit && t.actualProfit<0);
       if(api.project()){
         if(api.project().status==='completed'&&stage==='estimate')project();
         if(api.project().status==='active'){
@@ -303,7 +310,7 @@
       const q=String(v.resolution||'').toLowerCase();
       const video=hasVideo(v)||/omni-reference-video|omni-reference-\d|^video-/.test(v.id);
       for(const model of api.data().models){
-        if(!api.providers().includes(model.provider)||model.id===r.model.id)continue;
+        if(!api.providers().includes(model.provider)||model.id===r.model.id||model.provider==='syntex')continue;
         const list=model.variants.filter(x=>x.catalog && !x.catalog.promo && x.resolution===q && hasVideo(x)===video &&
           (!video||x.inputSeconds===sum(refs)&&x.catalog.maxRefs>=refs.length) && supported(x,r.duration));
         const match=list.find(x=>x.mode===v.mode)||list.find(x=>x.catalog.mode===v.catalog?.mode)||list[0];
@@ -311,19 +318,19 @@
         const other=quote(model,match,r.duration,refs);
         if(other)choices.push(other);
       }
-      const target=api.equivalent(r.model.id,v.id);
+      const target=api.equivalent(r.model.id,v.id,refs,r.duration);
       if (target && r.model.provider!=='syntex'){
         const model=api.data().models.find(x=>x.id===target.modelId);
         const variant=model?.variants.find(x=>x.id===target.variantId);
         if(variant && supported(variant,r.duration)){
-          const t=quote(model,variant,r.duration);
-          if(t)choices.push(t);
+          const t=quote(model,variant,r.duration,target.inputs);
+          if(t)choices.push({...t,warning:target.warning});
         }
       }
       const ordered=choices.sort((a,b)=>a.rub-b.rub);
       $('comparisonList').innerHTML='<div class="journal-head"><h3>Сравнение с '+esc(r.model.name)+'</h3><button type="button" class="quiet" data-close-compare>Закрыть</button></div>'+
         '<p class="muted">'+esc(v.label)+' · '+r.duration+' с · '+money(r.rub)+'. Режимы могут отличаться. Нажмите на строку для расчёта.</p>'+
-        (ordered.map(o=>clickable(o,o.model.provider==='syntex'?[]:refs,'<span>'+esc(o.model.name)+'<small>'+esc(o.variant.label)+'</small></span><span>'+num(o.units)+' '+formattedUnit(o.model.provider)+'</span><strong>'+money(o.rub)+'</strong><span class="'+(o.rub<r.rub?'saved':'')+'">'+(o.rub>r.rub?'+':'')+money(o.rub-r.rub)+'</span>','compare-line')).join('')||
+        (ordered.map(o=>clickable(o,o.variant.inputSeconds?refs:[],'<span>'+(o.model.provider==='syntex'?'SYNTX · ':'')+esc(o.model.name)+'<small>'+esc(o.variant.label)+(o.warning?' · '+esc(o.warning):o.quoteStatus==='estimate'?' · по формуле':'')+'</small></span><span>'+num(o.units)+' '+formattedUnit(o.model.provider)+'</span><strong>'+money(o.rub)+'</strong><span class="'+(o.rub<r.rub?'saved':'')+'">'+(o.rub>r.rub?'+':'')+money(o.rub-r.rub)+'</span>','compare-line')).join('')||
         '<p>Нет сопоставимых цен для этих параметров. Уточните режим или задайте ставку в разделе «Свои тарифы».</p>');
     }
     function catalog(){
@@ -341,10 +348,11 @@
         let table='';
         if(open){
           const selected=variants.find(v=>v.id===catalogChoice)||variants[0];
-          const subset=selected.catalog?sameMode(m,selected).filter(x=>x.inputSeconds===selected.inputSeconds):[selected];
+          const split=selected.catalog && !selected.catalog.flat;
+          const subset=split?sameMode(m,selected).filter(x=>x.inputSeconds===selected.inputSeconds):[selected];
           const ds=api.durations(selected);
           const columns=ds.length<=8?ds:ds.filter((t,i)=>!i||i===ds.length-1||t%5===0);
-          const controls=selected.catalog?'<label>Режим<select data-catalog-mode>'+modes.map(n=>option(n,n,n===selected.mode)).join('')+'</select></label>'+
+          const controls=split?'<label>Режим<select data-catalog-mode>'+modes.map(n=>option(n,n,n===selected.mode)).join('')+'</select></label>'+
             (selected.inputSeconds?'<label>Вход, всего<select data-catalog-ref>'+variants.filter(v=>v.mode===selected.mode&&v.resolution===selected.resolution).sort((a,b)=>a.inputSeconds-b.inputSeconds).map(v=>option(v.inputSeconds+' с',v.id,v.id===selected.id)).join('')+'</select></label>':''):
             '<label>Режим и качество<select data-catalog-ref>'+variants.map(v=>option(v.label,v.id,v.id===selected.id)).join('')+'</select></label>';
           table='<div class="catalog-table"><div class="catalog-controls">'+controls+'</div>'+
@@ -362,7 +370,41 @@
       }).join('');
       update($('catalogList'),html||'<p class="muted">У этого сервиса нет модели с таким названием.</p>');
     }
+    function bindHelp() {
+      const tip=$('projectTip');
+      let anchor, timer, pinned=false;
+      function hide(){
+        clearTimeout(timer);
+        anchor?.removeAttribute('aria-describedby');
+        anchor=null; pinned=false; tip.hidden=true;
+      }
+      function show(button,lock) {
+        hide();
+        anchor=button; pinned=lock;
+        tip.textContent=button.dataset.help;
+        button.setAttribute('aria-describedby',tip.id);
+        tip.hidden=false;
+        const box=button.getBoundingClientRect();
+        tip.style.maxWidth=(document.documentElement.clientWidth-24)+'px';
+        tip.style.left=Math.max(12,Math.min(document.documentElement.clientWidth-tip.offsetWidth-12,box.left-18))+'px';
+        tip.style.top=(box.bottom+8+tip.offsetHeight<innerHeight-12?box.bottom+8:Math.max(12,box.top-tip.offsetHeight-8))+'px';
+      }
+      all('[data-help]').forEach(button=>{
+        button.addEventListener('pointerenter',e=>{
+          if(e.pointerType==='mouse' && !pinned) timer=setTimeout(()=>show(button,false),320);
+        });
+        button.addEventListener('pointerleave',()=>{if(!pinned)hide();});
+        button.addEventListener('focus',()=>{if(button.matches(':focus-visible'))show(button,false);});
+        button.addEventListener('blur',hide);
+        button.addEventListener('click',()=>pinned && anchor===button ? hide() : show(button,true));
+      });
+      document.addEventListener('pointerdown',e=>{if(anchor && !anchor.contains(e.target))hide();});
+      document.addEventListener('keydown',e=>{if(e.key==='Escape')hide();});
+      window.addEventListener('resize',hide);
+      window.addEventListener('scroll',hide,{passive:true});
+    }
     function bind(){
+      bindHelp();
       bindPicker('calc');bindPicker('actual');
       setRatePage(page);
       $('actualProvider').parentElement.hidden=true;
@@ -393,7 +435,7 @@
         const b=e.target.closest('button');
         if(!b)return;
         const k=b.dataset;
-        if(k.stage){if(k.stage!==stage)clearUndo();stage=k.stage;project();up();}
+        if(k.stage){if(k.stage==='estimate' && privateCost())return;if(k.stage!==stage)clearUndo();stage=k.stage;project();up();}
         if(k.filter){filter=k.filter;history();}
         if(k.ratePage)setRatePage(k.ratePage);
         if(b.hasAttribute('data-open-packages')){api.view('tariffs');setRatePage('packages');}

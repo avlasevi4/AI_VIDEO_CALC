@@ -56,8 +56,8 @@ assert.equal(pricing.providers.kling.package.price, 8.8, 'Kling Standard дол�
 assert.equal(pricing.providers.kling.package.units, 660, 'Kling Standard должен содержать 660 credits');
 assert.equal(pricing.providers.syntex.package.price, 1690, 'SYNTX Pro должен стоить 1 690 ₽ в месяц');
 assert.equal(pricing.providers.syntex.package.units, 680, 'SYNTX Pro должен содержать 680 токенов');
-assert.equal(pricing.providers['dreamina-plus'].package.price, 100, 'Dreamina Plus должен стоить 100 ₽');
-assert.equal(pricing.providers['dreamina-plus'].package.units, 10500, 'В пакете Dreamina Plus должно быть 10 500 токенов');
+assert.ok(!pricing.providers['dreamina-plus']);
+assert.ok(!pricing.models.some(m => m.provider==='dreamina-plus'));
 assert.equal(pricing.providers.dreamina.package.price, 169, 'Dreamina Individual Basic должен стоить 169 SEK');
 assert.equal(pricing.providers.dreamina.package.currency, 'SEK');
 assert.equal(pricing.providers.dreamina.package.units, 1575, 'Dreamina Basic должен содержать 1 575 кредитов');
@@ -73,14 +73,11 @@ const expectedDreaminaRates = {
   }
 };
 for (const [modelId, variants] of Object.entries(expectedDreaminaRates)) {
-  for (const provider of ['dreamina', 'dreamina-plus']) {
-    const effectiveId = provider === 'dreamina' ? modelId : modelId.replace('dreamina-', 'dreamina-plus-');
-    const model = pricing.models.find(item => item.id === effectiveId && item.provider === provider);
-    assert.ok(model, `Отсутствует модель ${effectiveId}`);
-    for (const [variantId, rate] of Object.entries(variants)) {
-      const variant = model.variants.find(item => item.id === variantId);
-      assert.equal(variant?.billing?.unitsPerSecond, rate, `Неверный тариф ${effectiveId}/${variantId}`);
-    }
+  const model = pricing.models.find(item => item.id === modelId && item.provider === 'dreamina');
+  assert.ok(model, modelId);
+  for (const [variantId, rate] of Object.entries(variants)) {
+    const variant = model.variants.find(item => item.id === variantId);
+    assert.equal(variant?.billing?.unitsPerSecond,rate, modelId+'/'+variantId);
   }
 }
 
@@ -89,7 +86,8 @@ const expectedDreaminaOmniCurves = {
   'omni-reference-720p': { 4: 1258, 10: 1480, 20: 1850, 30: 2220 },
   'omni-reference-1080p': { 4: 3094, 10: 3640, 20: 4550, 25: 5005, 30: 5460 }
 };
-for (const provider of ['dreamina', 'dreamina-plus']) {
+{
+  const provider='dreamina';
   const modelId = `${provider}-seedance-25`;
   const model = pricing.models.find(item => item.id === modelId && item.provider === provider);
   assert.ok(model, `Отсутствует модель ${modelId}`);

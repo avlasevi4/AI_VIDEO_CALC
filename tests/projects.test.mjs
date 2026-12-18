@@ -19,6 +19,13 @@ assert.equal(first.items[0].generationsPerVideo, 3);
 assert.equal(first.status, 'active');
 assert.equal(first.completedAt, null);
 
+const personal = store.createProject('Личный', {...defaults, costOnly:true});
+assert.deepEqual(personal.items,[]);
+const budget = {...first,meta:{...first.meta,costOnly:true,priceMode:'fixed',customQuotedPrice:1500}};
+store.save([personal,budget], budget.id);
+const restored = store.load(defaults).projects.find(p=>p.id===first.id);
+assert.deepEqual(restored.meta,budget.meta);
+assert.deepEqual(restored.items,first.items,'the hidden estimate survives a save and reload');
 store.save([first], first.id);
 const loaded = store.load(defaults);
 assert.equal(loaded.projects.length, 1);

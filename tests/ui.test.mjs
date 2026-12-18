@@ -5,6 +5,18 @@ const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../css/app.css', import.meta.url), 'utf8');
 const manifest = await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8');
 
+const sw = await readFile(new URL('../sw.js',import.meta.url),'utf8');
+const {version} = JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
+const release = version.split('.').slice(0,2).join('.');
+assert.ok(sw.includes('ai-video-calc-v'+release+'-'));
+assert.ok(html.includes('class="version">v'+release+'</span>'));
+assert.equal(JSON.parse(manifest).name, 'AI VIDEO CALC '+release);
+for(const [,path] of html.matchAll(/(?:src|href)="(\.\/(?:js|css|vendor)\/[^"]+)"/g)){
+  assert.ok(path.endsWith('?v='+version),path);
+  assert.ok(sw.includes("'"+path+"'"),path);
+}
+assert.ok(sw.includes("'./data/pricing.json?v="+version+"'"));
+
 const workspaceStart = html.indexOf('id="projectBuilder"');
 const estimateStart = html.indexOf('class="project-subdetails estimate-details"');
 const actualStart = html.indexOf('class="project-subdetails actual-details"');
@@ -16,7 +28,7 @@ assert.ok(workspaceStart >= 0, 'project workspace exists');
 assert.ok(estimateStart > workspaceStart, 'estimate is inside the project workspace');
 assert.ok(actualStart > estimateStart, 'actual expenses follow the estimate');
 assert.ok(comparisonStart > actualStart, 'plan-to-actual comparison is inside actual expenses');
-assert.ok(completionButton > comparisonStart, 'completion action follows actual expenses and comparison');
+assert.ok(completionButton > html.indexOf('class="active-project-actions"') && completionButton < html.indexOf('id="projectSwitch"'), 'finish and reopen are in the shared project header');
 assert.ok(completionButton < workspaceEnd, 'completion action stays inside the project workspace');
 assert.equal((html.match(/id="completeProject"/g) || []).length, 1, 'completion action is unique');
 assert.match(html, /id="projectHistory" class="project-history"/, 'project library is a separate disclosure');
@@ -25,17 +37,17 @@ assert.match(html, /id="projectPrivateContent">/, 'project workspace is availabl
 assert.doesNotMatch(html.slice(workspaceStart, workspaceEnd), /id="authForm"/, 'owner sign-in is absent from the projects workspace');
 assert.match(html, /id="ownerAccessToggle" class="cloud-access-toggle"/, 'owner sign-in opens from a compact cloud button');
 assert.match(html, /id="ownerAccessPanel" class="cloud-auth-panel hidden"/, 'cloud authorization panel is hidden by default');
-assert.match(html, /placeholder="Например: Проект 1"/, 'new project dialog uses a neutral example name');
+assert.match(html, /placeholder="Проект 1"/, 'new project dialog uses a neutral example name');
 assert.match(html, /Без входа проекты сохраняются в этом браузере/, 'public projects explain local browser storage');
 assert.match(html, /id="actualExpenses" class="project-subdetails actual-details"/, 'Android shell can navigate directly to actual expenses');
 assert.match(html, /class="app-tab active"[^>]*data-app-view="calculator"/, 'calculator has a primary navigation tab');
 assert.match(html, /data-app-view="projects"/, 'projects have a primary navigation tab');
 assert.match(html, /data-app-view="tariffs"/, 'tariffs have a primary navigation tab');
 assert.match(html, /data-provider="dreamina"/, 'Dreamina has a calculator provider tab');
+assert.doesNotMatch(html, /dreamina[- ]plus|showDreaminaPlus/i);
 assert.match(html, /id="customProviderTabs"/, 'custom services have a dedicated calculator provider area');
-assert.match(html, /js\/app\.js\?v=4\.9\.1/, 'release scripts bypass a stale PWA asset cache');
-assert.match(html, /css\/app\.css\?v=4\.9\.0/, 'release styles bypass a stale PWA asset cache');
-assert.match(html, /class="provider-tab provider-tab-plus provider-plus-standalone hidden"[^>]*data-provider="dreamina-plus"[^>]*data-private-provider="dreamina-plus"/, 'Dreamina Plus is a standalone button hidden before owner authorization');
+assert.match(html, /js\/app\.js\?v=5\.0\.0/, 'release scripts bypass a stale PWA asset cache');
+assert.match(html, /css\/app\.css\?v=5\.0\.0/, 'release styles bypass a stale PWA asset cache');
 assert.match(html, /class="provider-tabs"[^>]*aria-label="Публичные провайдеры генерации"[\s\S]*data-provider="kling"[\s\S]*data-provider="syntex"[\s\S]*data-provider="dreamina"[\s\S]*<\/div>\s*<div id="customProviderTabs"/, 'public provider plate contains exactly the three built-in public services before the custom service area');
 assert.match(html, /id="dreaminaPackagePreset"/, 'Dreamina offers selectable official package presets');
 assert.match(html, /id="klingPackagePreset"/, 'Kling offers selectable current package presets');
@@ -52,17 +64,20 @@ assert.match(html, /value="advanced-monthly">Advanced · 79 \$ · 8 645 кред
 assert.match(html, /169 SEK/);
 assert.doesNotMatch(html, /37,90 \$ · 4 725|141,57 \$ · 18 900|17,66 \$ · 1 575/, 'Dreamina presets contain no inferred SEK conversions');
 assert.doesNotMatch(html, /Pro · месяц|Max · месяц/, 'obsolete promotional Dreamina package names are removed');
-assert.match(html, /class="subcard dreamina-plus-card hidden"[^>]*data-private-provider="dreamina-plus"/, 'Dreamina Plus tariff card is hidden before owner authorization');
-assert.match(html, /100 ₽ <span>за<\/span> 10 500 токенов/, 'Dreamina Plus fixed exchange remains in the public application source');
 assert.match(manifest, /pwa-logo-v5-192\.png/, 'PWA uses the original full-size 192px logo');
 assert.match(manifest, /pwa-logo-v5-512\.png/, 'PWA uses the original full-size 512px logo');
 assert.doesNotMatch(manifest, /"purpose": "maskable"/, 'tablet cannot substitute a padded or haloed maskable logo');
 assert.doesNotMatch(manifest, /"orientation":\s*"portrait-primary"/, 'PWA is not locked to portrait orientation');
 assert.match(manifest, /"orientation":\s*"any"/, 'PWA explicitly allows portrait and landscape orientations');
+assert.match(html, /id="repeatLast"[^>]*><span>Повторить последний расход<\/span>/);
 assert.match(html, /id="closeProject"/, 'opened project can be closed back to its list');
 assert.match(html, /id="newProjectFromWorkspace"/, 'another project can be created without completing the open one');
-assert.match(html, /id="closeProject"[^>]*>Свернуть</, 'active project can be folded without completion');
+assert.match(html, /id="closeProject"[^>]*><svg [^>]+>.*<\/svg>Назад</, 'active project can be folded without completion');
 assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /next === 'projects' && activeProject\(\)/, 'opening the projects tab folds any previously open workspace');
+for(const id of ['newCostOnly','costOnly','projectTip','costOutcome','planAndActual','projectBalance','headlineRate','quickRefreshRate']){
+  assert.ok(html.includes('id="'+id+'"'),id);
+}
+assert.match(html, /id="priceModeCustom"[^>]+value="fixed"/);
 assert.match(html, /id="customQuotedPrice"/, 'project can use a custom quoted price');
 assert.match(html, /id="workPriceResult"/, 'customer price has a dedicated visible result area');
 assert.match(html, /id="priceRounding"/, 'project price supports rounding');
@@ -83,7 +98,6 @@ assert.match(html, /id="saveCustomServiceTariff"/, 'custom service tariff has an
 assert.match(html, /id="exportTariffs"/, 'tariffs can be exported without project data');
 assert.match(html, /id="importTariffs"/, 'a shared tariff bundle can be installed');
 assert.match(html, /id="importTariffsFile"/, 'tariff import uses a dedicated file input');
-assert.match(html, /Dreamina Plus из файла устанавливается/, 'help explains portable Dreamina Plus access');
 assert.match(html, /id="tariffHelpUpdated"/, 'tariff relevance is presented as a dated reference');
 assert.doesNotMatch(html, /id="checkPricing"/, 'tariff reference has no misleading live-check action');
 assert.match(html, /Загрузить базу тарифов заново/, 'pricing JSON reload is described in plain language');
@@ -93,7 +107,7 @@ assert.match(html, /id="compareEstimateSyntex"/, 'project estimate can be compar
 assert.match(html, /id="compareActualSyntex"/, 'actual project cost can be compared with SYNTX');
 assert.match(html, /https:\/\/syntx\.ai\/favicons\/favicon\.svg/, 'SYNTX comparison uses the official service icon');
 assert.match(css, /\.project-workspace\s*\{/, 'active project has a distinct visual workspace');
-assert.match(css, /\.project-completion-panel\s*\{/, 'completion has a dedicated visual panel');
+assert.doesNotMatch(html, /project-completion-panel/, 'no duplicate finish panel below the outcome');
 assert.match(css, /\.app-tabs\s*\{/, 'primary navigation is styled');
 assert.match(css, /\.stepper\s*\{/, 'quantity stepper is styled');
 assert.match(css, /\.manual-tariff-editor\s*\{/, 'manual tariff editor is styled');
@@ -111,11 +125,9 @@ assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /
 assert.doesNotMatch(css, /\.actual-repeat:hover[^}]*rotate/, 'repeat button does not use a spinning hover animation');
 assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /visibilitychange[\s\S]*refreshProjectsOnForeground/, 'projects refresh when the PWA returns to the foreground');
 assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /clearTimeout\(projectSyncTimers\.get\(project\.id\)\)/, 'completion cancels a pending stale autosave');
-assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /provider !== PRIVATE_PROVIDER_ID \|\| Boolean\(cloudSession\)/, 'Dreamina Plus requires an authenticated owner session');
 assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /if \(!canUseProvider\(provider\)\) return \[\]/, 'private provider models cannot be used by anonymous calculator calls');
 assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /refreshProviderAccess\(\)/, 'provider visibility refreshes with authorization state');
 assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /type: 'ai-video-calc-tariffs'/, 'tariff bundles have a dedicated schema marker');
-assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /providerId === PRIVATE_PROVIDER_ID \|\| provider\.appearance === 'plus'/, 'shared Dreamina Plus keeps a distinct imported appearance');
 assert.doesNotMatch(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /variants\.filter\(variant => variant\.billing\?\.type === 'manual_required'\)/, 'built-in SYNTX tariffs can be overridden in the manual editor');
 assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /unitsByDuration:/, 'manual tariff overrides are stored for an exact duration');
 assert.match(await readFile(new URL('../js/app.js', import.meta.url), 'utf8'), /function syntexEquivalent\(/, 'provider models are mapped to exact SYNTX equivalents');

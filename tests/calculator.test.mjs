@@ -47,7 +47,7 @@ assert.equal(dreamina.units, 185);
 assert.ok(Math.abs(dreamina.usd - (185 * 12 / 3885)) < 1e-12);
 assert.ok(Math.abs(dreamina.rub - (185 * 12 / 3885 * 75)) < 1e-12);
 
-for (const modelId of ['dreamina-seedance-25', 'dreamina-plus-seedance-25']) {
+for (const modelId of ['dreamina-seedance-25']) {
   const model = pricing.models.find(item => item.id === modelId);
   for (const variantId of ['480p', '720p', '1080p', 'omni-reference-480p', 'omni-reference-720p', 'omni-reference-1080p']) {
     const variant = model.variants.find(item => item.id === variantId);
@@ -56,7 +56,7 @@ for (const modelId of ['dreamina-seedance-25', 'dreamina-plus-seedance-25']) {
   }
 }
 
-for (const modelId of ['dreamina-seedance-25-flash', 'dreamina-plus-seedance-25-flash']) {
+for (const modelId of ['dreamina-seedance-25-flash']) {
   const model = pricing.models.find(item => item.id === modelId);
   assert.equal(model.variants.length, 6, 'Keyframes and video reference have separate regular and discounted rates');
   for (const [variantId, rate] of [['keyframes-480p', 11], ['keyframes-720p', 24]]) {
@@ -65,7 +65,7 @@ for (const modelId of ['dreamina-seedance-25-flash', 'dreamina-plus-seedance-25-
     for (const duration of [4,10,20,30]) {
       const result = calc.calculateSelection(pricing, settings, modelId, variantId, duration);
       assert.equal(result.units, rate * duration);
-      const expectedRub = model.provider === 'dreamina-plus' ? rate * duration * 100 / 10500 : rate * duration * 12 / 3885 * 75;
+      const expectedRub = rate * duration * 12 / 3885 * 75;
       assert.ok(Math.abs(result.rub - expectedRub) < 1e-9);
     }
   }
@@ -79,7 +79,7 @@ for (const modelId of ['dreamina-seedance-25-flash', 'dreamina-plus-seedance-25-
       const result = calc.calculateSelection(pricing, settings, modelId, variantId, Number(duration));
       assert.equal(result.units, units);
       assert.match(result.calculationNote, /длительность исходного видео/);
-      const expectedRub = model.provider === 'dreamina-plus' ? units * 100 / 10500 : units * 12 / 3885 * 75;
+      const expectedRub = units * 12 / 3885 * 75;
       assert.ok(Math.abs(result.rub - expectedRub) < 1e-9);
     }
     for (const duration of [5,6,7,8,9]) {
@@ -140,28 +140,14 @@ for (const [resolution, points] of Object.entries(kling40Video)) {
 assert.equal(calc.calculateSelection(pricing,settings,'kling-40','omni-reference-video-720',22).units,273.6);
 assert.equal(calc.calculateSelection(pricing,settings,'kling-40','omni-reference-video-1080',22).units,410.4);
 
-const dreaminaPlus = calc.calculateSelection(pricing, settings, 'dreamina-plus-seedance-25', '1080p', 30);
-assert.equal(dreaminaPlus.units, 2730);
-assert.equal(dreaminaPlus.usd, null);
-assert.ok(Math.abs(dreaminaPlus.unitRub - (100 / 10500)) < 1e-12);
-assert.ok(Math.abs(dreaminaPlus.rub - 26) < 1e-12);
-
-const omni480 = calc.calculateSelection(pricing, settings, 'dreamina-plus-seedance-25', 'omni-reference-480p', 30);
-const omni720 = calc.calculateSelection(pricing, settings, 'dreamina-plus-seedance-25', 'omni-reference-720p', 30);
-const omni1080 = calc.calculateSelection(pricing, settings, 'dreamina-plus-seedance-25', 'omni-reference-1080p', 6);
-assert.equal(omni720.units, 2220);
-assert.equal(omni1080.units, 3276);
-assert.equal(omni480.units, 1020);
-assert.ok(Math.abs(omni480.rub - (1020 * 100 / 10500)) < 1e-12);
-assert.ok(Math.abs(omni720.rub - (2220 * 100 / 10500)) < 1e-12);
-assert.ok(Math.abs(omni1080.rub - 31.2) < 1e-12);
+assert.throws(()=>calc.calculateSelection(pricing,settings,'dreamina-plus-seedance-25','1080p',30));
 
 const dreaminaOmniExpected = {
   'omni-reference-480p': { 4: 578, 10: 680, 20: 850, 30: 1020 },
   'omni-reference-720p': { 4: 1258, 10: 1480, 20: 1850, 30: 2220 },
   'omni-reference-1080p': { 4: 3094, 6: 3276, 10: 3640, 20: 4550, 25: 5005, 30: 5460 }
 };
-for (const modelId of ['dreamina-seedance-25', 'dreamina-plus-seedance-25']) {
+for (const modelId of ['dreamina-seedance-25']) {
   for (const [variantId, durations] of Object.entries(dreaminaOmniExpected)) {
     for (const [duration, expectedUnits] of Object.entries(durations)) {
       const result = calc.calculateSelection(pricing, settings, modelId, variantId, Number(duration));
@@ -416,4 +402,21 @@ const roundedDown = calc.calculateProject([
 ], { laborPerVideoRub: 250, priceRounding: 'down' });
 assert.equal(roundedDown.quotedPrice, 300);
 
+const savedEstimate = [{rub:80,qty:2,generationsPerVideo:3}];
+const recorded = [{rub:430},{rub:65}];
+const fixed = {priceMode:'fixed', customQuotedPrice:483, priceRounding:'up', laborPerVideoRub:1000,
+  includeImages:true, imageUnitRub:5, plannedImages:3, actualImages:2};
+const job = calc.calculateProject(savedEstimate,fixed,recorded);
+assert.equal(job.estimateCost,495);
+assert.equal(job.quotedPrice,483);
+assert.equal(job.plannedProfit,-12);
+assert.equal(job.actualCost,505);
+assert.equal(job.actualProfit,-22);
+const personal = calc.calculateProject(savedEstimate,{...fixed,costOnly:true},recorded);
+assert.equal(personal.actualCost,505);
+assert.equal(personal.estimateCost,0);
+for (const key of ['quotedPrice','actualProfit','plannedProfit','variance']) assert.equal(personal[key],null,key);
+assert.deepEqual(calc.calculateProject(savedEstimate,fixed,recorded),job);
+assert.equal(calc.calculateProject([],{...fixed,customQuotedPrice:0},recorded).actualProfit,null);
+assert.equal(calc.calculateProject([],{priceMode:'fixed',customQuotedPrice:700},recorded).actualProfit,205);
 console.log('calculator tests OK');

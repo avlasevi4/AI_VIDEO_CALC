@@ -29,7 +29,7 @@ same(withFee.packageRub,169/fx.usdSek*fx.usdRub*1.03);
 same(c.packageCost(se,{...fx,markupMode:'fixed',markupValue:3.75}).unitRub,169/fx.usdSek*(fx.usdRub+3.75)/1575);
 for (const mode of ['fixed','percent','none']) {
   same(c.packageCost(se,{...fx,markupMode:mode,markupValue:0}).packageRub,simple.packageRub);
-  same(c.unitPriceRub('dreamina-plus',{...fx,markupMode:mode,markupValue:99},db),100/10500);
+  assert.throws(()=>c.unitPriceRub('dreamina-plus',{...fx,markupMode:mode,markupValue:99},db));
 }
 for (const id of ['kling','syntex','dreamina']) {
   for (const [currency,rub] of [['USD',169*fx.usdRub*1.03],['SEK',withFee.packageRub],['RUB',169]]) {
@@ -85,6 +85,12 @@ same(change.after.actualCost,70*withFee.unitRub+10);
 same(change.after.estimateCost,6*70*withFee.unitRub);
 assert.throws(()=>c.repriceProject(project,'dreamina-plus',se,'Basic',defaults,'actual',when));
 assert.deepEqual(project,copy);
+const self={...project,meta:{...project.meta,costOnly:true}};
+const selfPreview=scope=>c.repriceProject(self,'dreamina',se,'Basic',defaults,scope,when);
+assert.throws(()=>selfPreview('both'));
+assert.throws(()=>selfPreview('estimate'));
+assert.deepEqual(selfPreview('actual').project.items,project.items);
+assert.equal(selfPreview('actual').after.quotedPrice,null);
 const repeat=c.repeatSnapshot(row,when);
 assert.equal(repeat.rub,row.rub);
 assert.equal(repeat.markupMode,'none');

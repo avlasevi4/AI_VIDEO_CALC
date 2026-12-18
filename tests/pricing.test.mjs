@@ -20,8 +20,9 @@ const context = {
 vm.runInNewContext(source, context);
 
 const stalePricing = {
+  providers:{dreamina:{},'dreamina-plus':{}},
   models: ['dreamina-seedance-25', 'dreamina-plus-seedance-25'].map(id => ({
-    id,
+    id, provider:id.startsWith('dreamina-plus')?'dreamina-plus':'dreamina',
     variants: [
       '480p',
       '720p',
@@ -37,6 +38,9 @@ const stalePricing = {
 };
 
 const migrated = context.window.AIVideoPricing.normalizePricing(stalePricing);
+assert.ok(!migrated.providers['dreamina-plus']);
+assert.equal(migrated.models.length,1);
+assert.equal(migrated.models[0].provider,'dreamina');
 for (const model of migrated.models) {
   for (const variant of model.variants) {
     assert.equal(variant.billing.durationRange.min, 4, `${model.id}/${variant.id} migrates from 5 to 4 seconds`);

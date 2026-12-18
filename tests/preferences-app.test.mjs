@@ -33,7 +33,6 @@ class Element {
 const elements = new Map();
 const get = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
 const currencyButtons = ['RUB', 'USD'].map(displayCurrency => Object.assign(new Element(), {dataset:{displayCurrency}}));
-const privateElements = [new Element(), new Element()];
 const estimateRow = new Element(); estimateRow.dataset.id = 'estimate-1';
 const actualRow = new Element(); actualRow.dataset.id = 'actual-1';
 const repeatButton = actualRow.querySelector('.actual-repeat'); repeatButton.disabled = true;
@@ -47,7 +46,6 @@ const context = vm.createContext({
     addEventListener() {}, getElementById:get, createElement:() => new Element(),
     querySelectorAll(selector) {
       if (selector === '[data-display-currency]') return currencyButtons;
-      if (selector.startsWith('[data-private-provider=')) return privateElements;
       if (selector === '#projectList .project-editor') return [estimateRow];
       if (selector === '#actualList .actual-item') return [actualRow];
       return [];
@@ -66,13 +64,13 @@ const bridge = `
       pricing = data; projects = [project]; activeProjectId = project.id;
       projectItems = project.items; actualItems = project.actualItems; projectMeta = project.meta;
       settings.usdRub = 80; settings.markupMode = 'none'; cloudSession = {user:{id:'owner'}};
-      actualDraft = {provider:'dreamina-plus',modelId:'dreamina-plus-seedance-25',variantId:'720p',duration:10};
+      actualDraft = {provider:'dreamina',modelId:'dreamina-seedance-25',variantId:'720p',duration:10};
     },
     refreshProjectsOnForeground, finishProfileLoad(){readyForRefresh=true;},
     get settings(){return settings}, get project(){return activeProject()},
     get provider(){return currentProvider}, set provider(value){currentProvider=value},
     set session(value){cloudSession=value},
-    changeDisplayCurrency, changeDreaminaPlusVisibility, synchronizeCloudTariffs,
+    changeDisplayCurrency, renderProjectMeta, renderTotals, renderProjectHistory, synchronizeCloudTariffs,
     sharedTariffs, applySharedTariffs, visibleProviderIds, providerOptions,
     normalizeProjectItem, renderManualTariffEditor, renderDisplayPreferences,
     toggleSyntexComparison, configureDurationSlider, syntexComparison, syntexItemsComparison,
@@ -82,7 +80,7 @@ const bridge = `
 vm.runInContext(appSource.replace(/\}\)\(\);\s*$/,bridge+'})();'),context,{filename:'app.js'});
 const app = context.window.testPreferences;
 const pricing = JSON.parse(await readFile(new URL('../data/pricing.json',import.meta.url),'utf8'));
-for (const modelId of ['dreamina-seedance-25-flash','dreamina-plus-seedance-25-flash']) {
+for (const modelId of ['dreamina-seedance-25-flash']) {
   const model = pricing.models.find(item => item.id === modelId);
   const full = model.variants.find(item => item.id === 'omni-reference-video-720p-full');
   const discounted = model.variants.find(item => item.id === 'omni-reference-video-720p');
@@ -125,8 +123,8 @@ for (const variant of pricing.models.find(model=>model.id==='kling-40').variants
   assert.equal(app.configureDurationSlider(slider,output,variant,31),30,'Kling 4.0 UI retains the maximum of 30 seconds');
   assert.equal(slider.min,3); assert.equal(slider.max,30); assert.equal(slider.step,1);
 }
-get('modelSelect').value='dreamina-plus-seedance-25'; get('variantSelect').value='720p'; get('durationNumber').value=10;
-app.provider='dreamina-plus';
+get('modelSelect').value='dreamina-seedance-25'; get('variantSelect').value='720p'; get('durationNumber').value=10;
+app.provider='dreamina';
 const before = JSON.stringify(project);
 
 app.changeDisplayCurrency('USD');
@@ -152,19 +150,13 @@ assert.equal(get('actualTotal').textContent,'80,00 ₽');
 assert.equal(get('grandTotal').textContent,'320,00 ₽');
 assert.equal(JSON.stringify(project),before);
 
-app.changeDreaminaPlusVisibility(false);
-assert.equal(app.settings.showDreaminaPlus,false);
-assert.equal(app.provider,'kling','hiding the selected Plus calculator selects a public provider');
-assert.ok(privateElements.every(element=>element.classList.contains('hidden')));
 assert.equal(app.visibleProviderIds().includes('dreamina-plus'),false);
-assert.doesNotMatch(app.providerOptions('kling'),/value="dreamina-plus"/,'new calculations do not offer hidden Plus');
-assert.match(app.providerOptions('dreamina-plus'),/dreamina-plus.*скрыт для новых расчётов/,'existing Plus estimate retains its selected provider');
-assert.equal(JSON.stringify(project),before,'hiding Plus never rewrites existing projects');
+assert.doesNotMatch(app.providerOptions('dreamina-plus'),/dreamina-plus/);
 const normalized = app.normalizeProjectItem(structuredClone(project.items[0]));
-assert.equal(normalized.provider,'dreamina-plus','hidden provider remains valid for existing rows');
+assert.deepEqual(normalized,project.items[0],'historical prices and provider IDs are retained');
 app.renderManualTariffEditor();
-assert.doesNotMatch(get('manualTariffProvider').innerHTML,/value="dreamina-plus"/,'manual editor does not restore a hidden provider');
-assert.equal(app.sharedTariffs().showDreaminaPlus,false);
+assert.doesNotMatch(get('manualTariffProvider').innerHTML,/dreamina-plus/);
+assert.equal(Object.hasOwn(app.sharedTariffs(),'showDreaminaPlus'),false);
 assert.equal(Object.hasOwn(app.sharedTariffs(),'displayCurrency'),false,'device display currency does not enter shared tariff settings');
 
 let remote = null;
@@ -175,24 +167,17 @@ context.window.AIVideoCloud = {
 };
 await app.synchronizeCloudTariffs();
 assert.equal(saves,1);
-assert.equal(remote.settings.showDreaminaPlus,false,'owner visibility preference reaches the existing cloud adapter');
+assert.ok(!Object.hasOwn(remote.settings,'showDreaminaPlus'));
 assert.equal(JSON.stringify(project),before,'visibility-only cloud sync cannot recalculate a project');
 app.changeDisplayCurrency('USD');
 remote={settings:{...remote.settings,showDreaminaPlus:true},updatedAt:'2099-01-01T00:00:00Z'};
 await app.synchronizeCloudTariffs();
-assert.equal(app.settings.showDreaminaPlus,true,'newer owner preference is restored from cloud');
+assert.equal(app.visibleProviderIds().includes('dreamina-plus'),false,'old cloud preferences cannot bring back Plus');
 assert.equal(app.settings.displayCurrency,'USD','cloud restore preserves device display currency');
-assert.ok(privateElements.every(element=>!element.classList.contains('hidden')));
 assert.equal(JSON.stringify(project),before);
 
 app.session=null;
 app.renderDisplayPreferences();
-assert.equal(get('ownerPreferences').classList.contains('hidden'),true);
-assert.equal(get('showDreaminaPlus').disabled,true);
-const timestamp=app.settings.sharedTariffsUpdatedAt;
-app.changeDreaminaPlusVisibility(false);
-assert.equal(app.settings.showDreaminaPlus,true,'guest cannot change owner preference');
-assert.equal(app.settings.sharedTariffsUpdatedAt,timestamp);
 assert.equal(app.visibleProviderIds().includes('dreamina-plus'),false,'guest never receives the private provider');
 // Use the public Dreamina variants and the same handlers as the orange buttons.
 await load('../js/pricing.js');
@@ -217,7 +202,10 @@ for (const [suffix,rates] of [['',[4,8,16]],['-prime',[5,10,20]]]) {
       assert.ok(Math.abs(quote.rub-rates[i]*d*1690/680)<1e-8);
     }
     for(const mode of ['video5','video10','video15','first','frames','image']){
-      assert.ok(app.syntexComparison(id,'cli-'+mode+'-'+res,10).error);
+      const q=app.syntexComparison(id,'cli-'+mode+'-'+res,10);
+      const input=Number(mode.replace('video',''))||0;
+      assert.equal(q.units, rates[i]*10 + input*rates[i]*(suffix?0.6:1),mode+' '+res);
+      assert.equal(q.estimated,mode==='first'||input===15);
     }
   }
 }
@@ -225,13 +213,71 @@ const basic={modelId:'dreamina-happywan',variantId:'cli-t2v-720p',duration:10,qt
 const prime={modelId:'dreamina-happywan-prime',variantId:'cli-t2v-1080p',duration:5,qty:1,generationsPerVideo:1};
 assert.equal(app.syntexItemsComparison([basic,prime],true).units,580);
 assert.equal(app.syntexItemsComparison([basic,prime],false).units,180);
-const partial=app.syntexItemsComparison([basic,{...prime,variantId:'cli-video5-1080p'}],false);
+const partial=app.syntexItemsComparison([basic,{...prime,variantId:'cli-video999-1080p'}],false);
 assert.equal(partial.units,80);
 assert.equal(partial.missing,1);
 app.settings.manualTokenTariffs['syntx-happywan::t2v-720p']={unitsByDuration:{10:87}};
 assert.equal(app.syntexComparison(basic.modelId,basic.variantId,10).units,87);
 assert.equal(app.syntexComparison('dreamina-happywan-prime',basic.variantId,10).units,100);
 assert.equal(JSON.stringify(project),before);
+// Orange button for the calculator, a project line and both project totals.
+for(const [id,key,d,refs,units] of [
+  ['kling-40','omni-reference-video-720',5,[5],38.4],
+  ['kling-40','video10-720',5,[10],57.6],
+  ['kling-40','video10-720',3,[10],49.9],
+  ['kling-40','video10-720',10,[10],76.8],
+  ['kling-45','t2v-1080',10,[],96],
+  ['kling-45','frames-480',10,[],30],
+  ['kling-30-turbo','first-720',10,[],50],
+  ['kling-30','720-a',10,[],60],
+  ['kling-26','1080-a',10,[],84],
+  ['dreamina-happywan-prime','cli-video5-720p',10,[5],130],
+  ['dreamina-happywan','cli-video5-720p',10,[5],120]
+]){
+  const result=app.syntexComparison(id,key,d,1,0,refs);
+  assert.equal(result.units,units,key);
+  assert.equal(result.status,['kling-26','kling-30'].includes(id)?'Ориентир по первому кадру':'Проверено',key);
+}
+assert.match(app.syntexComparison('kling-30','720-na',5).label,/Первый кадр/);
+app.settings.manualTokenTariffs['syntx-kling::t2v-30-720']={unitsByDuration:{5:19}};
+assert.equal(app.syntexComparison('kling-30','720-na',5).units,19);
+delete app.settings.manualTokenTariffs['syntx-kling::t2v-30-720'];
+const clips=[
+  {modelId:'kling-40',variantId:'video10-720',inputs:[4,6],duration:5,qty:2,generationsPerVideo:3},
+  {modelId:'dreamina-happywan-prime',variantId:'cli-video5-720p',duration:10,qty:1,generationsPerVideo:2}
+];
+const stateBefore=JSON.stringify(clips);
+assert.equal(app.syntexItemsComparison(clips,true).units,57.6*6+130*2);
+assert.equal(app.syntexItemsComparison(clips,false).units,57.6+130);
+assert.match(app.syntexItemsComparison(clips,true).status,/1$/);
+assert.equal(JSON.stringify(clips),stateBefore);
+assert.equal(app.syntexComparison('kling-40','video10-720',5,1,0,[4,6]).status,'По формуле');
+assert.equal(app.syntexComparison('dreamina-happywan-prime','cli-video10-720p',10,1,0,[4,6]).units,160);
+for(const [model,key] of [['kling-40-hdr','video5-1080'],['kling-40-flash','no-video-720'],['dreamina-seedance-26','cli-t2v-720p']]){
+  assert.ok(app.syntexComparison(model,key,10).error);
+}
+const previous=app.syntexComparison('dreamina-seedance-25','cli-video5-720p',10,1,0,[5]);
+assert.equal(previous.units,410.7);
+assert.match(previous.status,/без учёта длины исходника/);
+const personal=structuredClone(project);
+Object.assign(personal.meta,{costOnly:true,priceMode:'fixed',customQuotedPrice:50});
+app.setup(published,personal);
+app.settings.displayCurrency='RUB';
+app.renderProjectMeta();app.renderTotals();
+assert.equal(get('estimateTab').hidden,true);
+assert.equal(get('planAndActual').hidden,true);
+assert.equal(get('costOutcome').hidden,false);
+assert.equal(get('costTotal').textContent,'80,00 ₽');
+assert.ok(get('activeProjectPrice').classList.contains('hidden'));
+personal.meta.costOnly=false;
+app.renderProjectMeta();app.renderTotals();
+assert.equal(get('estimateTab').hidden,false);
+assert.equal(get('grandTotal').textContent,'320,00 ₽');
+assert.equal(get('workPrice').textContent,'50,00 ₽');
+assert.ok(get('projectBalance').classList.contains('negative-value'));
+assert.equal(get('actualProfit').className,'negative-value');
+assert.ok(get('plannedProfit').classList.contains('negative-value'));
+app.setup(published,project);
 // Initial pageshow precedes asynchronous restoration of the owner's settings.
 let fxCalls=0;
 context.AbortController=AbortController;

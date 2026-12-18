@@ -1,4 +1,4 @@
-/* AI VIDEO CALC 4.9 · production workspace */
+/* AI VIDEO CALC 5.0 · production workspace */
 :root{color-scheme:dark;--bg:#0b0f1d;--bar:#101526;--paper:#151c30;--field:#0f1526;--line:#303a52;--ink:#f2f5ff;--dim:#b3bfd9;--a:#b9c9ff;--on:#293858;--mint:#78ebc0;--gold:#ffcf80;--red:#ffa9af;--pad:24px;--money:var(--mint);--surface:var(--paper);--accent:var(--a);--control:var(--field);--muted:var(--dim)}
 html{scroll-behavior:auto;scroll-padding-top:18px}
 .studio{margin:0;background:var(--bg);color:var(--ink);font:15px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
@@ -54,7 +54,7 @@ html{scroll-behavior:auto;scroll-padding-top:18px}
 .studio :is(.studio-heading,.section-head) h2,.studio #activeProjectName{font-size:clamp(23px,2.4vw,30px);letter-spacing:-.032em;line-height:1.2;font-weight:680;color:var(--ink);margin:0}
 .studio .footer{font-size:13px;margin:30px 0;color:#8291b1}
 .studio .studio-columns{display:grid;grid-template-columns:minmax(0,1.26fr) minmax(0,1fr);gap:22px;align-items:start}
-.studio .studio-form,.studio .studio-summary,.studio .sheet,.studio .project-editor,.studio .subcard,.studio .project-meta-grid,.studio .work-price-box,.studio .comparison-box,.studio .project-completion-panel,.studio .tariff-reference,.studio .image-cost-box{border:1px solid var(--line);border-radius:15px;background:var(--paper);padding:var(--pad);min-width:0;margin:0;box-shadow:none}
+.studio .studio-form,.studio .studio-summary,.studio .sheet,.studio .project-editor,.studio .subcard,.studio .project-meta-grid,.studio .work-price-box,.studio .comparison-box,.studio .tariff-reference,.studio .image-cost-box{border:1px solid var(--line);border-radius:15px;background:var(--paper);padding:var(--pad);min-width:0;margin:0;box-shadow:none}
 .studio .studio-summary{background:#162338;border-color:#32465f}
 .studio .picker-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:18px 14px;padding-block:0;margin:18px 0 0}
 .studio .studio-form.picker-grid{margin:0;padding:var(--pad)}
@@ -67,10 +67,8 @@ html{scroll-behavior:auto;scroll-padding-top:18px}
 .studio .provider-tabs,.studio .custom-provider-tabs{display:contents}
 .studio .provider-selector-row .provider-tab,.studio .switches button{flex:1;min-width:max-content;min-height:39px;height:auto;width:auto;background:transparent;border:0;color:var(--dim);padding:7px 12px;border-radius:7px;white-space:nowrap;font-size:14px;font-weight:600;box-shadow:none;letter-spacing:normal;line-height:1.3}
 .studio .provider-selector-row .provider-tab small{display:none}
-.studio .provider-selector-row .provider-tab-plus{color:#dcb9ff}
 .studio .provider-selector-row .provider-tab:hover{background:#1a253e}
 .studio .provider-selector-row .provider-tab.active,.studio .switches button[aria-pressed=true],.studio .duration-chip.active{background:var(--on);color:#e1e9ff;box-shadow:none}
-.studio .provider-selector-row .provider-tab-plus.active{background:#403063}
 .studio .picker-grid .range-row,.studio .picker-grid .project-duration-slider{display:grid;grid-template-columns:minmax(0,1fr) 146px;align-items:center;gap:18px;margin:0}
 .studio .counter{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;border:1px solid #435274;border-radius:10px;background:var(--field);overflow:hidden;width:146px}
 .studio .counter input[type=number],.studio .counter button,.studio .counter output#actualDurationValue{width:100%;min-width:0;border-radius:0;background:none;color:var(--ink);border:0;height:44px!important;display:grid;place-items:center;padding:0;margin:0;line-height:1;font-size:16px;font-weight:600;text-align:center;appearance:textfield;white-space:nowrap}
@@ -127,7 +125,10 @@ html{scroll-behavior:auto;scroll-padding-top:18px}
 .studio .history-group-head span{font-size:13px;border-radius:20px;background:#243250;padding:2px 9px}
 .studio #activeProjectsGroup .history-group-head span{color:var(--mint);background:#193433}
 .studio .history-item,.studio .actual-item{display:grid;align-items:center;gap:16px;min-width:0;margin:0;padding:16px 18px;background:var(--paper);border:1px solid var(--line);border-radius:0;border-bottom:0}
-.studio .history-item{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr) auto}
+.studio .history-item{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr) auto;cursor:pointer}
+@media(hover:hover){
+  .studio .history-item:not(.active):hover:not(:has(.history-delete:hover)){background:#1b2942}
+}
 .studio .history-item:first-child,.studio .actual-item:last-child{border-radius:14px 14px 0 0}
 .studio .history-item:last-child,.studio .actual-item:first-child{border-radius:0 0 14px 14px;border-bottom:1px solid var(--line)}
 .studio .history-item:only-child,.studio .actual-item:only-child{border-radius:14px}
@@ -144,27 +145,44 @@ html{scroll-behavior:auto;scroll-padding-top:18px}
 .studio #activeProjectStatus{display:block;color:var(--mint);font-size:13px;letter-spacing:normal;text-transform:none;margin:0 0 4px}
 .studio .active-project-identity{min-width:0}
 .studio #activeProjectUpdated{font-size:13px}
-.studio .active-project-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start}
-.studio #closeProject{order:-1}
+.studio .active-project-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;max-width:100%}
+.studio .active-project-actions .btn{min-width:0;width:auto;padding-inline:12px}
+.studio .active-project-actions .complete-project-btn{white-space:nowrap}
+.studio #closeProject{background:#193738;color:var(--mint);border-color:#387369;gap:7px}
+.studio #closeProject:hover{background:#204748;border-color:var(--mint)}
+.studio #closeProject svg{flex:none}
 .studio .project-switch{margin:0 0 20px;width:min(100%,760px)}
 .studio .project-switch button{display:flex;gap:10px;font-size:16px;align-items:center}
 .studio .project-switch small{color:var(--dim);font-weight:500;white-space:normal;overflow-wrap:anywhere}
 .studio .project-switch [aria-pressed=true] small{color:var(--mint)}
 .studio .expense-actions .btn{width:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.25;gap:4px;padding:10px 4px;margin:0;font-size:14px!important;font-weight:500;min-height:64px}
+.studio .expense-actions .btn{min-width:0;white-space:normal;text-align:center;text-wrap:balance}
+.studio .expense-actions .btn>span{line-height:1.2}
+@media(min-width:821px){
+  .studio .studio-columns.actual-entry{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+  .studio .actual-entry>.picker-grid{align-content:space-between;align-items:start;row-gap:14px}
+  .studio .actual-entry>.studio-summary{display:flex;flex-direction:column}
+  .studio .actual-entry #actualDraftResult{row-gap:8px}
+  .studio .actual-entry .cost-overline{padding-bottom:10px;margin-bottom:8px}
+  .studio .actual-entry .cost-row{padding-block:4px}
+  .studio .actual-entry #lastExpense{margin-top:auto;padding-top:12px;overflow-wrap:anywhere}
+  .studio .actual-entry .expense-actions{margin-top:12px}
+}
 .studio .expense-actions strong{font-size:17px;font-weight:670}
 .studio #lastExpense{margin:11px 0 0}
 .studio .actual-list{display:flex;flex-direction:column-reverse;gap:0;padding:0}
 .studio .actual-item{grid-template-columns:32px minmax(0,1fr) auto 42px 42px;gap:12px}
+.studio .actual-item.retired .actual-remove{grid-column:-2}
 .studio .actual-item .actual-cost{display:flex;align-items:center;font-size:17px;color:var(--ink);gap:10px}
 .studio .actual-cost>.syntex-compare-wrap{margin:0}
 .studio #expenseCount{color:var(--dim);font-weight:500;font-size:16px}
 .studio .actual-copy .finance-details{margin:4px 0 0}
 .studio .actual-copy>span+span:has(+details){display:none}
-.studio .project-builder-completed :is(.actual-entry,.actual-action,.actual-image-fields,#actualImageFields){display:none}
+.studio .project-builder-completed :is(.actual-entry,.actual-action,.actual-image-fields,#actualImageFields){display:none!important}
 .studio .project-builder-completed .actual-item{grid-template-columns:32px minmax(0,1fr) auto}
 .studio .project-meta-grid{display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap}
 .studio .project-meta-grid .check-toggle{margin:0}
-.studio .project-list,.studio .project-totals,.studio .actual-totals,.studio .work-price-box,.studio .project-completion-panel,.studio .comparison-box,.studio .completed-overview{margin-top:16px}
+.studio .project-list,.studio .project-totals,.studio .actual-totals,.studio .work-price-box,.studio .comparison-box,.studio .completed-overview{margin-top:16px}
 .studio .project-editor-head{display:flex;align-items:center;justify-content:flex-start;gap:16px}
 .studio .project-editor-head .remove{margin-left:auto}
 .studio .project-editor-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
@@ -266,7 +284,6 @@ html{scroll-behavior:auto;scroll-padding-top:18px}
 @media(max-width:575px){
   .studio{--pad:14px}
   .studio .brand-logo{width:34px;height:34px}
-  .studio .headline-rate{display:none}
   .studio .hero-copy h1{font-size:15px}
   .studio .app{width:calc(100% - 20px)}
   .studio .hero{min-height:60px}
@@ -317,7 +334,7 @@ html{scroll-behavior:auto;scroll-padding-top:18px}
 .studio .expense-actions .btn{align-self:stretch}
 .studio .estimate-details .check-toggle{margin:12px 0}
 .studio .picker-grid .field:has(+.actual-duration-field){grid-column:1/-1}
-.studio :is(.project-meta-grid,.project-totals,.actual-totals,.project-line-result,.metric,.project-editor,.project-completion-panel){overflow:visible}
+.studio :is(.project-meta-grid,.project-totals,.actual-totals,.project-line-result,.metric,.project-editor){overflow:visible}
 .studio .studio-summary .syntex-comparison,.studio .project-line-result .syntex-comparison{max-width:min(310px,74vw)}
 .studio .provider-selector-row .provider-tab,.studio #actualProviders button,.studio #catalogProviders button{max-width:100%;min-width:fit-content;overflow-wrap:anywhere;white-space:normal}
 .studio .zero-results{padding:10px 0}
@@ -356,5 +373,94 @@ html{scroll-behavior:auto;scroll-padding-top:18px}
   .studio .catalog-model{padding-inline:10px;gap:4px}
   .studio .catalog-model strong{font-size:15px}
   .studio .expense-actions{padding-inline:8px}
+}
+/* Project payment and cost-only tracking */
+.studio .project-title-line,.studio .project-option,.studio .project-amounts,.studio .personal-toggle,.studio .payment-plan .field-name{display:flex;align-items:center;gap:6px;min-width:0}
+.studio .project-title-line,.studio .project-amounts{flex-wrap:wrap;column-gap:14px}
+.studio #activeProjectName{font-size:clamp(23px,2.4vw,30px);letter-spacing:-.03em;line-height:1.2;overflow-wrap:anywhere;margin:0}
+.studio .personal-toggle{color:var(--dim);font-size:14px;cursor:pointer;min-height:40px;padding:0 2px;gap:8px;white-space:nowrap;margin:0;font-weight:550}
+.studio .personal-toggle:has(input:checked){color:var(--mint)}
+.studio .personal-toggle:has(input:disabled){cursor:default}
+.studio .personal-toggle input{accent-color:var(--mint)}
+.studio .project-amounts{gap:6px 12px}
+.studio .project-balance{margin-top:12px;color:var(--mint);font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.studio .project-option.price-preview{border:1px solid #42506c;border-radius:10px;background:var(--field);gap:0;min-height:44px}
+.studio #repriceProject{border:0;min-height:42px;padding-right:2px;background:none}
+.studio .price-preview:has(#repriceProject:hover){background:#22304b}
+.studio .help-dot{flex:none;padding:0;line-height:1;display:grid;place-items:center;background:transparent;color:var(--dim);font-weight:600;font-size:13px;border:0;width:32px;height:32px;position:relative;border-radius:50%}
+.studio .help-dot:after{content:"";position:absolute;inset:7px;border:1px solid currentColor;border-radius:50%}
+.studio .help-dot:hover,.studio .help-dot[aria-describedby]{color:var(--mint)}
+.studio .price-preview .help-dot{margin-right:5px}
+.studio #projectTip{position:fixed;z-index:2000;width:min(298px,calc(100vw - 24px));font-size:14px;line-height:1.45;color:var(--ink);background:#25344e;border:1px solid #50638a;box-shadow:0 10px 24px #0005;border-radius:12px;padding:12px 14px;pointer-events:none}
+.studio .project-meta-grid.payment-plan{display:flex;align-items:flex-end;max-width:none;gap:14px;flex-wrap:wrap}
+.studio .payment-plan>.field{flex:1 1 190px}
+.studio .payment-plan .payment-choice{flex:1.25 1 296px}
+.studio .payment-plan .field-name{height:20px;margin:0}
+.studio .payment-plan .price-mode{height:46px;background:var(--field);padding:3px;gap:3px;border-radius:10px}
+.studio .payment-plan .choice-control{flex:1 1 auto;padding:0 6px;text-align:center;line-height:1.2;font-size:14px;font-weight:600;color:var(--dim);border-radius:7px}
+.studio .payment-plan .choice-control:has(:checked){background:var(--on);color:var(--ink)}
+.studio .payment-plan .choice-control:has(:focus-visible){outline:2px solid var(--a);outline-offset:2px}
+.studio .payment-plan .choice-control input{width:1px;height:1px}
+.studio #paymentHint{margin:0;flex-basis:100%}
+.studio #personalImagesToggle{display:flex;width:fit-content;margin:14px 0 0}
+.studio #actualImageFields{margin-top:14px}
+.studio .personal-totals{max-width:740px;margin:0 auto}
+.studio .personal-totals h3{margin:0 0 10px}
+.studio .personal-totals .cost-row{padding:10px 0}
+.studio .personal-totals .cost-row:last-child{border-top:1px solid var(--line);margin-top:6px}
+.studio .personal-totals .cost-row:last-child strong{font-size:24px;color:var(--mint)}
+.studio .negative-value,.studio #outcomeBadge.negative-value,.studio .history-finance .profit strong.negative-value{color:var(--red)!important}
+.studio .syntex-comparison{font-size:13px!important;font-weight:550!important;text-align:left;overflow-wrap:anywhere;white-space:normal}
+.studio .syntex-comparison strong.syntex-comparison-rub{font-size:17px!important;color:#ff8897!important}
+.studio :is(.actual-action,.history-actions .history-delete,.manual-tariff-remove,.project-editor-head .remove,.references [data-remove]){
+  padding:0;display:inline-grid;place-items:center;width:42px;min-width:42px;height:42px;min-height:42px;flex:none;
+  color:var(--red);background:var(--field);border:1px solid var(--line);border-radius:11px;line-height:1;
+  box-shadow:none;transform:none;transition:background-color .15s,border-color .15s,transform .12s cubic-bezier(.23,1,.32,1)
+}
+.studio :is(.actual-action,.history-delete,.manual-tariff-remove,.remove,.references [data-remove]) svg{
+  width:20px;height:20px;display:block;pointer-events:none;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round
+}
+.studio .actual-action.actual-repeat{color:var(--a)}
+.studio .counter button,.studio .stepper button,.studio .syntex-compare{display:inline-grid;place-items:center;padding:0;line-height:1}
+.studio .syntex-compare .syntex-mark{margin:0}
+@media(hover:hover) and (pointer:fine){
+  .studio :is(.history-delete,.actual-remove,.manual-tariff-remove,.project-editor-head .remove,.references [data-remove]):hover{background:#462833;border-color:#985560;transform:none}
+  .studio .actual-action.actual-repeat:hover{background:var(--on);border-color:#7892cb;transform:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .studio :is(.btn,.history-delete,.actual-action,.manual-tariff-remove,.remove,.counter button):not(:disabled):active:not(:focus-visible){transform:scale(.97)}
+}
+@media(min-width:821px){
+  .studio .studio-columns{align-items:stretch}
+  .studio .studio-columns>.studio-summary{display:flex;flex-direction:column}
+  .studio .studio-summary>.quote-tools{margin-top:auto;padding-top:18px}
+}
+@media(max-width:575px){
+  .studio .hero{display:grid;grid-template-columns:34px minmax(0,1fr) auto auto;gap:3px 8px;padding:9px 0 0}
+  .studio .hero-tools{display:contents}
+  .studio .hero-tools .version-stack{order:0}
+  .studio .hero-tools .headline-rate{order:0;grid-column:1/-1;display:flex;align-items:center;gap:8px;justify-content:flex-end;width:100%;border-top:1px solid var(--line)}
+  .studio .headline-rate>span{display:block;color:var(--dim);margin-right:auto;letter-spacing:normal;font-weight:500;font-size:13px;text-transform:none}
+  .studio .hero-tools #headlineRate{font-size:15px}
+  .studio #quickRefreshRate{width:40px;height:40px}
+  .studio .active-project-identity{width:100%}
+  .studio .project-amounts:not(:empty){row-gap:0}
+  .studio .project-balance{margin-top:6px;font-size:14px}
+  .studio .project-title-line{gap:2px 12px}
+  .studio .active-project-actions{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);gap:6px}
+  .studio .active-project-actions #completeProject{grid-row:1;grid-column:2}
+  .studio .active-project-actions .price-preview{justify-content:center}
+  .studio .active-project-actions #repriceProject{flex:1;padding-right:0}
+  .studio .project-builder-completed .price-preview{grid-column:1/-1}
+  .studio .project-builder-completed .price-preview #repriceProject{flex:none}
+  .studio .active-project-actions .btn{padding-inline:7px;gap:4px}
+  .studio .active-project-actions #closeProject{gap:3px}
+  .studio .price-preview .help-dot{margin-right:1px}
+  .studio .payment-plan .price-mode{height:auto;min-height:46px}
+  .studio .payment-plan .choice-control{font-size:13px}
+  .studio .payment-plan>.field{flex-basis:100%}
+  .studio .payment-plan #calculateWorkPrice{width:100%}
+  .studio .expense-actions .btn{padding:7px 4px;line-height:1.15;gap:2px;font-size:13px!important}
+  .studio .expense-actions strong{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){.studio button{transition:none}.studio button:active{transform:none}}

@@ -7,8 +7,8 @@
   const dirtyForms = new Set();
   let rateRequest = 0;
   let tariffQueue = Promise.resolve();
-  const BUILTIN_PROVIDER_IDS = ['kling', 'syntex', 'dreamina', 'dreamina-plus'];
-  const PRIVATE_PROVIDER_ID = 'dreamina-plus';
+  const BUILTIN_PROVIDER_IDS = ['kling', 'syntex', 'dreamina'];
+  const RETIRED_PROVIDER_ID = 'dreamina-plus';
   const KLING_PACKAGE_PRESETS = {
     'standard-monthly': { price: 8.80, units: 660 },
     'pro-monthly': { price: 32.56, units: 3000 },
@@ -68,7 +68,6 @@
 
   let settings = {
     displayCurrency: 'RUB',
-    showDreaminaPlus: true,
     ...calc.normalizeFinance(),
     dreaminaPackageCatalogVersion: PACKAGE_CATALOG_VERSION,
     packageCatalogVersion: PACKAGE_CATALOG_VERSION,
@@ -92,6 +91,7 @@
   const fmtUnitMoney = n => window.AIVideoPreferences.formatMoney(n, settings, 6);
   const fmtUsd = n => Number(n).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
   const fmtNum = (n, d = 2) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: d });
+  const removeIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5"/></svg>';
   const calculationNoteMarkup = note => note ? `<span>${esc(note)}</span>` : '';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -169,15 +169,15 @@
     delete projectMeta.retryPercent;
     delete projectMeta.retryGenerations;
     delete projectMeta.deliverableVideos;
-    projectMeta.laborPerVideoRub = Math.max(0, Number(projectMeta.laborPerVideoRub) || 250);
-    projectMeta.priceMode = projectMeta.priceMode === 'custom' ? 'custom' : 'calculated';
+    projectMeta.laborPerVideoRub = Math.max(0, calc.safeNumber(projectMeta.laborPerVideoRub,250));
+    projectMeta.priceMode = ['fixed','custom'].includes(projectMeta.priceMode) ? projectMeta.priceMode : 'calculated';
     projectMeta.customQuotedPrice = Math.max(0, Number(projectMeta.customQuotedPrice) || 0);
     projectMeta.priceRounding = ['none', 'up', 'down'].includes(projectMeta.priceRounding) ? projectMeta.priceRounding : 'none';
     projectMeta.showWorkPrice = Boolean(projectMeta.showWorkPrice);
     projectMeta.includeImages = Boolean(projectMeta.includeImages);
     projectMeta.plannedImages = Math.max(0, Math.round(Number(projectMeta.plannedImages) || 0));
     projectMeta.actualImages = Math.max(0, Math.round(Number(projectMeta.actualImages) || 0));
-    projectMeta.imageUnitRub = Math.max(0, Number(projectMeta.imageUnitRub) || 5);
+    projectMeta.imageUnitRub = Math.max(0, calc.safeNumber(projectMeta.imageUnitRub,5));
 
     actualItems = actualItems.map(item => ({
       ...item,
@@ -227,8 +227,7 @@
       packageCatalogVersion: settings.packageCatalogVersion,
       manualTokenTariffs: settings.manualTokenTariffs,
       syntexManualUnits: settings.syntexManualUnits,
-      customTariffs: settings.customTariffs,
-      showDreaminaPlus: settings.showDreaminaPlus
+      customTariffs: settings.customTariffs
     };
   }
 
@@ -298,10 +297,19 @@
     return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
+  function retiredExpense(item) {
+    return item?.provider === RETIRED_PROVIDER_ID || String(item?.modelId || '').startsWith('dreamina-plus-') ||
+      Array.isArray(settings.customTariffs) && settings.customTariffs.some(row=>row?.providerId===item?.provider && retiredTariff(row));
+  }
+
+  function retiredTariff(row) {
+    return row?.appearance==='plus' || [row?.key,row?.providerId,row?.portableProviderKey].includes(RETIRED_PROVIDER_ID) || /^dreamina\s*plus$/i.test(row?.providerName || row?.name || '');
+  }
+
   function rebuildPricingWithCustomServices() {
     if (!basePricing) return;
     pricing = JSON.parse(JSON.stringify(basePricing));
-    const rows = Array.isArray(settings.customTariffs) ? settings.customTariffs : [];
+    const rows = Array.isArray(settings.customTariffs) ? settings.customTariffs.filter(row=>!retiredTariff(row)) : [];
     const groups = new Map();
     rows.forEach(row => {
       if (!row?.providerId || !row?.modelId || !row?.variantId || Object.hasOwn(pricing.providers,row.providerId) || ['__proto__','constructor','prototype'].includes(row.providerId)) return;
@@ -369,7 +377,7 @@
   async function syncTariffsNow(epoch) {
     if (!cloudSession || epoch !== projectLibraryEpoch) return;
     try {
-      const pricingBefore = JSON.stringify({ ...sharedTariffs(), showDreaminaPlus: undefined });
+      const pricingBefore = JSON.stringify(sharedTariffs());
       const remote = await window.AIVideoCloud.loadSettings();
       if (!cloudSession || epoch !== projectLibraryEpoch) return;
       const localTime = Date.parse(settings.sharedTariffsUpdatedAt) || 0;
@@ -396,13 +404,11 @@
       renderTariffReference();
       renderManualUnits();
       renderResult();
-      if (pricingBefore !== JSON.stringify({ ...sharedTariffs(), showDreaminaPlus: undefined })) renderUnitPrices();
+      if (pricingBefore !== JSON.stringify(sharedTariffs())) renderUnitPrices();
       refreshDisplayAmounts();
-      $('ownerPreferencesStatus').textContent = 'Настройки синхронизированы.';
       if ($('manualTariffMessage')) $('manualTariffMessage').textContent = 'Тарифы синхронизированы с вашим облаком и доступны на других устройствах.';
     } catch (_) {
       finishSaveStatus('Сохранено локально. Облако пока недоступно.');
-      $('ownerPreferencesStatus').textContent = 'Сохранено на этом устройстве. Синхронизация повторится при подключении.';
     }
   }
 
@@ -415,10 +421,6 @@
     $('displayCurrencyHint').textContent = preferences.displayCurrency === 'USD'
       ? validRate ? 'Суммы в долларах по курсу сверху. Валюта полей ввода указана рядом с ними.' : 'Для долларов укажите положительный курс USD / RUB в тарифах.'
       : 'Расчёты сохраняются в рублях. Валюта полей ввода указана рядом с ними.';
-    $('ownerPreferences').classList.toggle('hidden', !cloudSession);
-    $('showDreaminaPlus').checked = preferences.showDreaminaPlus;
-    $('showDreaminaPlus').disabled = !cloudSession;
-    if (!cloudSession) $('ownerPreferences').open = false;
   }
 
   function refreshDisplayAmounts() {
@@ -450,15 +452,6 @@
     settings.displayCurrency = window.AIVideoPreferences.normalize({ displayCurrency: currency }).displayCurrency;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     refreshDisplayAmounts();
-  }
-
-  function changeDreaminaPlusVisibility(show) {
-    if (!cloudSession) return;
-    settings.showDreaminaPlus = Boolean(show);
-    saveTariffSettings();
-    refreshProviderAccess();
-    renderDisplayPreferences();
-    $('ownerPreferencesStatus').textContent = 'Сохранено на этом устройстве. Синхронизируем…';
   }
 
   function activeProject() {
@@ -493,9 +486,9 @@
   const offerOpen = () => Date.now() < Date.parse('2026-12-22T08:00:00Z');
   function bindStudio() {
     studio = window.AIVideoWorkspace?.({
-      esc, offerOpen, money:fmtMoney, num:fmtNum, calc, unitMoney:fmtUnitMoney,
+      esc, removeIcon, offerOpen, money:fmtMoney, num:fmtNum, calc, unitMoney:fmtUnitMoney,
       data:()=>pricing, settings:()=>settings, projects:()=>projects.filter(p=>!p.deletedAt),
-      providers:visibleProviderIds, project:activeProject, records:()=>actualItems, lines:()=>projectItems,
+      providers:visibleProviderIds, retiredExpense, project:activeProject, records:()=>actualItems, lines:()=>projectItems,
       epoch:()=>projectLibraryEpoch, view:setView, create:createNewProject, open:openSavedProject,
       calculate, equivalent:syntexEquivalent, durations:tariffDurationsForVariant,
       selection:side=>side==='calc'
@@ -607,7 +600,6 @@
 
   function bind() {
     document.querySelectorAll('[data-display-currency]').forEach(button => button.addEventListener('click', () => changeDisplayCurrency(button.dataset.displayCurrency)));
-    $('showDreaminaPlus').addEventListener('change', event => changeDreaminaPlusVisibility(event.target.checked));
     document.querySelectorAll('.app-tab').forEach(button => button.addEventListener('click', () => setView(button.dataset.appView)));
     window.addEventListener('hashchange', () => setView(viewFromLocation(), false));
     window.addEventListener('online', async () => {
@@ -647,7 +639,7 @@
     $('compareCalculatorSyntex').addEventListener('click', () => toggleSyntexComparison(
       $('compareCalculatorSyntex'),
       $('calculatorSyntexComparison'),
-      () => syntexComparison(currentModel()?.id, currentVariant()?.id, currentDuration(), 1, getStoredManualUnits())
+      () => syntexComparison(currentModel()?.id, currentVariant()?.id, currentDuration(), 1, getStoredManualUnits(), studio?.inputs('calc',currentVariant()))
     ));
 
     $('createProject').addEventListener('click', createNewProject);
@@ -662,8 +654,23 @@
     $('authSignOut').addEventListener('click', signOutOfProjects);
     $('ownerAccessToggle').addEventListener('click', toggleOwnerAccessPanel);
     $('addProjectLine').addEventListener('click', () => { projectItems.push(defaultProjectItem()); saveLocal(); renderProject(); });
+    $('costOnly').addEventListener('change', () => {
+      if (activeProject()?.status !== 'active') return;
+      projectMeta.costOnly = $('costOnly').checked;
+      saveLocal();
+      renderProject();
+    });
+    $('includeActualImages').addEventListener('change', () => {
+      $('includeImages').checked = $('includeActualImages').checked;
+      $('includeImages').dispatchEvent(new Event('change'));
+    });
+    $('actualImageUnitRub').addEventListener('input', () => {
+      $('imageUnitRub').value = $('actualImageUnitRub').value;
+      $('imageUnitRub').dispatchEvent(new Event('input'));
+    });
     $('calculateWorkPrice').addEventListener('click', () => {
       projectMeta.showWorkPrice = true;
+      $('calculateWorkPrice').hidden = true;
       saveLocal();
       renderTotals();
     });
@@ -680,13 +687,22 @@
         if (id === 'plannedImages') projectMeta.plannedImages = Math.max(0, Math.round(Number($(id).value) || 0));
         if (id === 'actualImages') projectMeta.actualImages = Math.max(0, Math.round(Number($(id).value) || 0));
         if (id === 'imageUnitRub') projectMeta.imageUnitRub = Math.max(0, Number($(id).value) || 0);
-        if (id === 'customQuotedPrice') projectMeta.customQuotedPrice = Math.max(0, Number($(id).value) || 0);
+        if (id === 'customQuotedPrice') {
+          projectMeta.customQuotedPrice = Math.max(0, Number($(id).value) || 0);
+          projectMeta.showWorkPrice = true;
+          if (projectMeta.priceMode==='custom') {
+            projectMeta.priceMode='fixed';
+            $('roundingField').hidden=true;
+            $('paymentHint').textContent='Вся оплата от заказчика. Генерации и изображения вычитаются из этой суммы.';
+          }
+        }
         saveLocal();
         renderTotals();
       });
     });
     document.querySelectorAll('input[name="priceMode"]').forEach(input => input.addEventListener('change', () => {
-      projectMeta.priceMode = input.value === 'custom' ? 'custom' : 'calculated';
+      projectMeta.priceMode = input.value === 'fixed' ? 'fixed' : 'calculated';
+      projectMeta.showWorkPrice = true;
       saveLocal();
       renderProjectMeta();
       renderTotals();
@@ -791,7 +807,6 @@
   }
 
   function packageName(id,pack) {
-    if (id === PRIVATE_PROVIDER_ID) return 'Dreamina Plus';
     const name=pricing?.providers?.[id]?.name || id;
     if (!packageProviders.includes(id)) return name+' · свой тариф';
     if (id==='dreamina' && pack.preset==='individual-se') return 'Dreamina Individual Basic · Швеция';
@@ -1163,7 +1178,7 @@
   }
 
   function canUseProvider(provider) {
-    return provider !== PRIVATE_PROVIDER_ID || Boolean(cloudSession);
+    return provider !== RETIRED_PROVIDER_ID && pricing?.providers?.[provider]?.appearance !== 'plus';
   }
 
   function customProviderIds() {
@@ -1176,7 +1191,7 @@
   }
 
   function visibleProviderIds() {
-    return availableProviderIds().filter(id => id !== PRIVATE_PROVIDER_ID || window.AIVideoPreferences.showPrivateProvider(cloudSession, settings));
+    return availableProviderIds();
   }
 
   function safeProvider(provider) {
@@ -1190,19 +1205,13 @@
     container.classList.toggle('hidden', !ids.length);
     container.innerHTML = ids.map(id => {
       const provider = pricing.providers[id];
-      const importedPlus = provider.appearance === 'plus';
-      return `<button class="provider-tab ${importedPlus ? 'provider-tab-plus imported-provider-plus ' : ''}${id === currentProvider ? 'active' : ''}" type="button" data-provider="${esc(id)}"><span>${esc(provider.name)}</span><small>${importedPlus ? 'Импортированный тариф' : 'Свой сервис'}</small></button>`;
+      return `<button class="provider-tab ${id === currentProvider ? 'active' : ''}" type="button" data-provider="${esc(id)}"><span>${esc(provider.name)}</span><small>Свой сервис</small></button>`;
     }).join('');
     container.querySelectorAll('.provider-tab').forEach(button => button.addEventListener('click', () => setProvider(button.dataset.provider)));
   }
 
   function refreshProviderAccess() {
     if (!pricing) return;
-    const plusAvailable = window.AIVideoPreferences.showPrivateProvider(cloudSession, settings);
-    document.querySelectorAll(`[data-private-provider="${PRIVATE_PROVIDER_ID}"]`).forEach(element => {
-      element.classList.toggle('hidden', !plusAvailable);
-    });
-
     renderCustomProviderTabs();
     studio?.catalog();
     if (!visibleProviderIds().includes(currentProvider)) setProvider('kling', false);
@@ -1232,8 +1241,7 @@
 
   function providerOptions(selected) {
     return availableProviderIds()
-      .filter(id => visibleProviderIds().includes(id) || id === selected)
-      .map(id => `<option value="${esc(id)}" ${id === selected ? 'selected' : ''}>${esc(pricing.providers[id].name)}${id === PRIVATE_PROVIDER_ID && settings.showDreaminaPlus === false ? ' · скрыт для новых расчётов' : ''}</option>`)
+      .map(id => `<option value="${esc(id)}" ${id === selected ? 'selected' : ''}>${esc(pricing.providers[id].name)}</option>`)
       .join('');
   }
 
@@ -1298,7 +1306,7 @@
   }
 
   function isFlashVideoVariant(model, variant) {
-    return /^(dreamina|dreamina-plus)-seedance-25-flash$/.test(model?.id || '') && /^omni-reference-video-(480p|720p)(-full)?$/.test(variant?.id || '');
+    return /^dreamina-seedance-25-flash$/.test(model?.id || '') && /^omni-reference-video-(480p|720p)(-full)?$/.test(variant?.id || '');
   }
 
   function flashDiscountVariant(variantId, discounted) {
@@ -1466,7 +1474,7 @@
     const model = pricing?.models?.find(item => item.id === modelId);
     const variant = model?.variants?.find(item => item.id === variantId);
     const legacyRate = Number(typeof stored === 'object' ? stored.unitsPerSecond : stored);
-    return variant?.billing?.type === 'manual_required' && legacyRate > 0 && Number(duration) > 0
+    return (variant?.billing?.type === 'manual_required' || model?.provider==='syntex' && variant?.catalog) && legacyRate > 0 && Number(duration) > 0
       ? legacyRate * Number(duration)
       : 0;
   }
@@ -1579,7 +1587,7 @@
   function renderCustomServiceList() {
     const list = $('customServiceList');
     if (!list) return;
-    const rows = Array.isArray(settings.customTariffs) ? settings.customTariffs : [];
+    const rows = Array.isArray(settings.customTariffs) ? settings.customTariffs.filter(row=>!retiredTariff(row)) : [];
     if (!rows.length) {
       list.innerHTML = '<div class="manual-tariff-empty">Собственных сервисов и моделей пока нет.</div>';
       return;
@@ -1588,7 +1596,7 @@
       <article class="manual-tariff-row custom-service-row" data-id="${esc(row.id)}">
         <div><strong>${esc(row.providerName)} · ${esc(row.modelName)}</strong><span>${esc(row.variantName)} · ${fmtNum(row.sourceUnits, 4)} токенов за ${fmtNum(row.sourceDuration, 2)} сек · 1 токен = ${fmtNum(row.tokenPrice || row.tokenRub, 6)} ${esc(row.tokenCurrency || 'RUB')}</span></div>
         <strong>${fmtNum(row.unitsPerSecond, 4)} ток./сек</strong>
-        <button class="manual-tariff-remove" type="button" aria-label="Удалить пользовательский тариф ${esc(row.modelName)}">×</button>
+        <button class="manual-tariff-remove" type="button" aria-label="Удалить пользовательский тариф ${esc(row.modelName)}">${removeIcon}</button>
       </article>`).join('');
     list.querySelectorAll('.manual-tariff-remove').forEach(button => button.addEventListener('click', () => {
       const id = button.closest('.custom-service-row')?.dataset.id;
@@ -1675,6 +1683,7 @@
     const entries = Object.entries(settings.manualTokenTariffs || {})
       .flatMap(([key, saved]) => {
         const [modelId, variantId] = key.split('::');
+        if (modelId.startsWith('dreamina-plus-')) return [];
         const model = pricing.models.find(item => item.id === modelId);
         const variant = model?.variants.find(item => item.id === variantId);
         const durationEntries = Object.entries(saved?.unitsByDuration || {});
@@ -1697,7 +1706,7 @@
       <article class="manual-tariff-row" data-key="${esc(item.key)}" data-duration="${item.duration}" data-legacy="${item.legacy ? 'true' : 'false'}">
         <div><strong>${esc(item.model?.name || item.key)}</strong><span>${esc(item.variant?.label || 'Режим из прежней базы')} · ${item.duration} сек</span></div>
         <strong>${fmtNum(item.units, 2)} токенов</strong>
-        <button class="manual-tariff-remove" type="button" aria-label="Удалить ручной тариф ${esc(item.model?.name || item.key)}">×</button>
+        <button class="manual-tariff-remove" type="button" aria-label="Удалить ручной тариф ${esc(item.model?.name || item.key)}">${removeIcon}</button>
       </article>`).join('');
     list.querySelectorAll('.manual-tariff-remove').forEach(button => button.addEventListener('click', () => {
       const key = button.closest('.manual-tariff-row')?.dataset.key;
@@ -1769,71 +1778,127 @@
     return result.variant.status || result.model.status || 'manual';
   }
 
-  function syntexEquivalent(modelId, variantId) {
-    const sourceModel = pricing?.models?.find(model => model.id === modelId);
-    if (!sourceModel) return null;
-    if (sourceModel.provider === 'syntex') return { modelId, variantId };
+  function syntexEquivalent(modelId, variantId, inputs, duration) {
+    const source = pricing?.models?.find(m => m.id === modelId);
+    const v = source?.variants.find(x=>x.id===variantId);
+    if (!v) return null;
+    const refs = inputs?.length ? inputs : v.inputSeconds ? [v.inputSeconds] : [];
+    if (!Array.isArray(refs) || !refs.every(n=>Number.isInteger(n) && n>0)) return null;
+    const input = refs.reduce((a,b)=>a+b,0);
+    // Always use the actual target ID. A missing mode must never pick the first option.
+    function match(id, key, warning = '') {
+      const model = pricing.models.find(m=>m.id===id && m.provider==='syntex');
+      const target = model?.variants.find(x=>x.id===key);
+      if (!target || (duration!=null && !tariffDurationsForVariant(target).includes(Number(duration)))) return null;
+      if (target.catalog && !target.catalog.matchInput &&
+          (target.inputSeconds!==input || refs.length>target.catalog.maxRefs)) return null;
+      return {modelId:id, variantId:key, inputs:target.catalog ? refs : [], warning};
+    }
+    if (source.provider === 'syntex') {
+      const legacyVideo = /^syntx-seedance-(20|25)$/.test(modelId) && /^(omni-reference-|.+-video-)/.test(variantId);
+      return match(modelId,variantId,legacyVideo ? 'Прежний тариф без учёта длины исходника' : '');
+    }
 
     if (modelId === 'dreamina-happywan' || modelId === 'dreamina-happywan-prime') {
-      const text = /^cli-t2v-(480p|720p|1080p)$/.exec(variantId);
-      if (!text) return null;
-      const targetId = modelId.replace('dreamina-', 'syntx-');
-      const targetVariant = 't2v-' + text[1];
-      const target = pricing.models.find(m => m.id === targetId && m.provider === 'syntex');
-      if (!target?.variants.some(v => v.id === targetVariant)) return null;
-      return { modelId: targetId, variantId: targetVariant };
+      const parts = /^cli-(t2v|first|frames|image|video\d+)-(480p|720p|1080p)$/.exec(variantId);
+      if (!parts) return null;
+      const [,kind,q] = parts;
+      const mode = kind.startsWith('video') ? 'video'+input : kind==='first' ? 'frames' : kind;
+      return match(modelId.replace('dreamina-', 'syntx-'), mode+'-'+q,
+        kind==='first' ? 'Ориентир по двум кадрам' : '');
     }
 
-    if (/^dreamina(?:-plus)?-seedance-25$/.test(modelId)) {
-      const resolution = String(variantId).match(/(480|720|1080)p?$/)?.[1];
-      if (!resolution) return null;
-      return {
-        modelId: 'syntx-seedance-25',
-        variantId: /^(omni-reference-|cli-video)/.test(variantId)
-          ? `omni-reference-${resolution}`
-          : `k-frames-${resolution}`
-      };
+    // Keep the existing Seedance rates. They distinguish video from no video,
+    // but their price grid has no separate dimension for source length.
+    const seedance = /^dreamina-seedance-(20|25)(?:-(mini|fast))?$/.exec(modelId);
+    if (seedance) {
+      const res = String(variantId).match(/(480|720|1080|4k)p?$/i)?.[1]?.toLowerCase();
+      if (!res) return null;
+      const video = /^(omni-reference-|cli-video)/.test(variantId);
+      const mode = seedance[1]==='25' ? (video?'omni-reference':'k-frames')
+        : (seedance[2]||'pro')+(video?'-video':'');
+      return match('syntx-seedance-'+seedance[1],mode+'-'+res,
+        video?'Прежний тариф без учёта длины исходника':'Прежний тариф');
     }
 
-    const seedance20 = String(modelId).match(/^dreamina(?:-plus)?-seedance-20(?:-(mini|fast))?$/);
-    if (seedance20) {
-      const resolution = String(variantId).match(/(480|720|1080|4k)p?$/i)?.[1]?.toLowerCase();
-      if (!resolution) return null;
-      return { modelId: 'syntx-seedance-20', variantId: `${seedance20[1] || 'pro'}-${String(variantId).startsWith('cli-video') ? 'video-' : ''}${resolution}` };
+    const key = variantId.replace(/-offer$/,'');
+    const res = v.resolution?.toLowerCase();
+    if (modelId==='kling-45') {
+      const mode = /^(t2v|first|frames)-/.exec(key)?.[1];
+      return mode ? match('syntx-kling-45',mode+'-'+res) : null;
     }
-
+    if (modelId==='kling-40') {
+      if (/^(omni-reference-video|video\d+)-/.test(key))
+        return input ? match('syntx-kling-40','video'+input+'-'+res) : null;
+      const mode = /^(t2v|keyframes|omni-reference|two-images)-/.exec(key)?.[1];
+      const mapped = {t2v:'t2v',keyframes:'frames','omni-reference':'omni','two-images':'image'}[mode];
+      return mapped ? match('syntx-kling-40',mapped+'-'+res,
+        mode==='two-images'?'Ориентир по одному фото':'') : null;
+    }
+    if (modelId==='kling-30-turbo') {
+      const parts = /^(t2v|first)-(720|1080)$/.exec(key);
+      return parts ? match('syntx-kling',(parts[1]==='first'?'i2v':'t2v')+'-30-turbo-'+parts[2]) : null;
+    }
+    if (modelId==='kling-o1-old') {
+      // SYNTX did not expose a resolution. Never use a motion reference as an edit.
+      if (!pricing.syntexCatalog || !v.catalog) return null;
+      const mode = /^edit\d+-/.test(key) && refs.length===1 && input===Number(duration) ? 'v2v' :
+        /^(720|1080)-na$/.test(key) && !input ? 't2v' : null;
+      return mode ? match('syntx-kling','o1-'+mode,'Ориентир · разрешение в SYNTX не указано') : null;
+    }
     const klingVariants = {
       'kling-25': {'720-na':'t2v-25-turbo-720','1080-na':'t2v-25-turbo-1080'},
-      'kling-26': {'720-na':'t2v-26-720','1080-na':'t2v-26-1080'},
-      'kling-30': {'720-na':'t2v-30-720','1080-na':'30-1080-na','4k-na':'t2v-30-4k','1080-a':'30-1080-a'}
+      'kling-26': {'720-na':'t2v-26-720','1080-na':'t2v-26-1080','1080-a':'t2v-26-1080-a'},
+      'kling-30': {'720-na':'t2v-30-720','1080-na':'30-1080-na','4k-na':'t2v-30-4k',
+        '720-a':'t2v-30-720-a','1080-a':'30-1080-a','4k-a':'t2v-30-4k-a'}
     };
-    const klingVariant = klingVariants[modelId]?.[variantId];
-    if (klingVariant) return {modelId:'syntx-kling',variantId:klingVariant};
-    return null;
+    const mapped = klingVariants[modelId]?.[key];
+    if (!mapped) return null;
+    // In SYNTX these Kling versions expose a first frame, not a separate two-frame quote.
+    // The old offline grid and existing user overrides may still use the text key.
+    if (v.catalog && pricing.syntexCatalog) {
+      const first = 'i2v-'+modelId.slice(6)+(modelId==='kling-25'?'-turbo':'')+'-'+key.replace(/-na$/,'');
+      const manual = id=>manualTokenTariffFor('syntx-kling',id,duration)>0;
+      if (!manual(first) && manual(mapped)) return match('syntx-kling',mapped,'Текст вместо ключевых кадров');
+      return match('syntx-kling',first,'Ориентир по первому кадру');
+    }
+    return match('syntx-kling',mapped);
   }
 
-  function syntexComparison(modelId, variantId, duration, count = 1, manualUnits = 0) {
-    const equivalent = syntexEquivalent(modelId, variantId);
-    if (!equivalent) return { error: 'Для этой модели точный аналог SYNTX пока не сопоставлен.' };
+  function syntexComparison(modelId, variantId, duration, count = 1, manualUnits = 0, inputs) {
+    const target = syntexEquivalent(modelId, variantId, inputs, duration);
+    if (!target) return { error:'Для этих параметров нет сопоставимой цены SYNTX.' };
     try {
-      const result = window.AIVideoCalculator.calculateSelection(pricing, settings, equivalent.modelId, equivalent.variantId, duration, manualUnits);
+      const manual = target.modelId===modelId ? manualUnits :
+        settings.syntexManualUnits?.[manualKeyFor(target.modelId,target.variantId,duration)];
+      const result = calc.calculateSelection(pricing,settings,target.modelId,target.variantId,duration,manual,target.inputs);
       const quantity = Math.max(1, Number(count) || 1);
+      const isManual = result.pricingMode.startsWith('manual') || result.variant.billing.type==='manual_required';
+      const status = isManual ? ['Свой тариф',target.warning].filter(Boolean).join(' · ') : target.warning ||
+        (result.quoteStatus==='estimate' ? 'По формуле' : result.quoteStatus==='exact' ? 'Проверено' : '');
+      const timing = target.inputs.length ? 'Вход '+target.inputs.join(' + ')+' с · выход '+duration+' с' : duration+' с';
+      const title = result.variant.catalog?.flat ? result.variant.label : result.model.name+' · '+result.variant.label;
       return {
-        rub: result.rub * quantity,
-        units: result.units * quantity,
-        count: quantity,
-        label: `${result.model.name} · ${result.variant.label}`
+        rub:result.rub*quantity, units:result.units*quantity, count:quantity,
+        label:title.replace(/ · вход \d+ с/,'')+' · '+timing+(quantity>1?' × '+quantity:''),
+        status, estimated:Boolean(target.warning) || (!isManual && result.quoteStatus==='estimate')
       };
     } catch (error) {
       return { error: error.message };
     }
   }
 
+  function compareProjectItem(item, count) {
+    const manual = Number(item.manualUnits)>0 ? item.manualUnits : item.provider==='syntex' ? item.units : 0;
+    return syntexComparison(item.modelId,item.variantId,item.duration,count,manual,item.inputs);
+  }
+
   function syntexItemsComparison(items, estimate) {
-    const aggregate = window.AIVideoCalculator.aggregateComparisons(items, estimate, (item, count) => {
-      const sourceModel = pricing?.models?.find(model => model.id === item.modelId);
-      const manualUnits = Number(item.manualUnits) > 0 ? Number(item.manualUnits) : sourceModel?.provider === 'syntex' ? Number(item.units) || 0 : 0;
-      return syntexComparison(item.modelId, item.variantId, item.duration, count, manualUnits);
+    let estimated = 0;
+    const aggregate = calc.aggregateComparisons(items, estimate, (item, count) => {
+      const result = compareProjectItem(item,count);
+      if (result.estimated) estimated++;
+      return result;
     });
     if (!aggregate.compared) return { error: aggregate.total ? 'Для позиций нет заполненных точных аналогов SYNTX.' : 'Сначала добавьте генерации.' };
     const positionEnding = aggregate.compared % 100 >= 11 && aggregate.compared % 100 <= 14
@@ -1848,6 +1913,7 @@
       units: aggregate.units,
       count: aggregate.compared,
       missing: aggregate.missing,
+      status: estimated ? 'Ориентировочных позиций — '+estimated : '',
       label: `${aggregate.compared} ${positionEnding}`
     };
   }
@@ -1879,7 +1945,7 @@
     output.innerHTML = `
       <span class="syntex-comparison-label">${esc(result.label)}</span>
       <strong class="syntex-comparison-rub">${fmtMoney(result.rub)}</strong>
-      <span class="syntex-comparison-meta">${fmtNum(result.units, 2)} токенов${result.missing ? ` · без точного аналога: ${result.missing}` : ''}</span>`;
+      <span class="syntex-comparison-meta">${fmtNum(result.units, 2)} токенов${result.status ? ' · '+esc(result.status) : ''}${result.missing ? ` · без точного аналога: ${result.missing}` : ''}</span>`;
   }
 
   function syntexCompareMarkup(className = '') {
@@ -1922,7 +1988,7 @@
       ? `<span>Пользовательский тариф: ${fmtNum(result.units, 2)} токенов за ${fmtNum(result.duration, 2)} сек</span><span>1 токен = ${fmtUnitMoney(result.unitRub)}</span><span>${cloudSession ? 'Поправка синхронизирована с личным облаком.' : 'Поправка хранится только в этом браузере.'}</span>`
       : result.pricingMode === 'manual_tokens_per_second'
       ? `<span>Ручной тариф: ${fmtNum(result.manualTokensPerSecond, 2)} токенов / сек</span><span>${fmtNum(result.duration, 2)} сек × ${fmtNum(result.manualTokensPerSecond, 2)} токенов / сек</span><span>1 токен = ${fmtUnitMoney(result.unitRub)} · ${cloudSession ? 'тариф синхронизирован с личным облаком.' : 'тариф будет синхронизирован после входа.'}</span>`
-      : `<span>${fmtNum(result.units, 2)} ${unitName}</span>${settings.displayCurrency !== 'USD' && result.usd !== null ? `<span>≈ ${fmtUsd(result.usd)}</span>` : ''}<span>1 ${result.model.provider === 'kling' ? 'credit' : 'токен'} = ${fmtUnitMoney(result.unitRub)}</span>${result.model.provider === 'dreamina-plus' ? '<span>Спецкурс: 100 ₽ / 10 500 токенов</span>' : result.model.provider === 'syntex' ? '<span>Расчёт по пакету SYNTX</span>' : `<span> ${calc.readPackage(result.model.provider,settings,pricing).currency === 'RUB' ? 'Пакет в рублях без надбавки' : 'Расчётный курс ' + fmtNum(calc.rates(settings).effectiveUsdRub, 4) + ' ₽/$'}</span>`}<span>Тарифная база: ${esc(pricing.updated)}</span>`;
+      : `<span>${fmtNum(result.units, 2)} ${unitName}</span>${settings.displayCurrency !== 'USD' && result.usd !== null ? `<span>≈ ${fmtUsd(result.usd)}</span>` : ''}<span>1 ${result.model.provider === 'kling' ? 'credit' : 'токен'} = ${fmtUnitMoney(result.unitRub)}</span>${result.model.provider === 'syntex' ? '<span>Расчёт по пакету SYNTX</span>' : `<span> ${calc.readPackage(result.model.provider,settings,pricing).currency === 'RUB' ? 'Пакет в рублях без надбавки' : 'Расчётный курс ' + fmtNum(calc.rates(settings).effectiveUsdRub, 4) + ' ₽/$'}</span>`}<span>Тарифная база: ${esc(pricing.updated)}</span>`;
     const status = effectiveStatus(result);
     $('resultMeta').innerHTML += calculationNoteMarkup(result.calculationNote);
     $('resultStatus').className = 'status ' + status;
@@ -1942,6 +2008,8 @@
     const project = activeProject();
     $('projectNameTitle').textContent = mode === 'rename' ? 'Переименовать проект' : 'Новый проект';
     $('saveProjectName').textContent = mode === 'rename' ? 'Сохранить название' : 'Создать проект';
+    $('newCostOption').hidden = mode==='rename';
+    $('newCostOnly').checked = false;
     $('projectNameInput').value = mode === 'rename' && project ? project.name : '';
     $('projectNameError').classList.add('hidden');
     const dialog = $('projectNameDialog');
@@ -1973,7 +2041,9 @@
       }
     } else {
       syncActiveProjectState(false);
-      const project = window.AIVideoProjectStore.createProject(name, defaultProjectMeta(), defaultProjectItem());
+      const meta = defaultProjectMeta();
+      if ($('newCostOnly').checked) meta.costOnly=true;
+      const project = window.AIVideoProjectStore.createProject(name, meta, meta.costOnly ? null : defaultProjectItem());
       projects.unshift(project);
       activeProjectId = project.id;
       loadActiveProjectState();
@@ -2013,7 +2083,11 @@
 
   async function toggleProjectCompletion() {
     const project = activeProject();
-    if (!project) return;
+    if (!project || $('completeProject').disabled) return;
+    if (project.status !== 'completed') {
+      const total=calc.calculateProject(projectItems, projectMeta, actualItems).actualCost;
+      if (!confirm('Завершить проект «'+project.name+'»?\nРасходы — '+fmtMoney(total)+'. Проект сохранится в истории. Его можно будет вернуть в работу.')) return;
+    }
 
     syncActiveProjectState(false);
     clearTimeout(projectSyncTimers.get(project.id));
@@ -2136,6 +2210,7 @@
   }
 
   function normalizeProjectItem(item) {
+    if (retiredExpense(item)) return item;
     if (!availableProviderIds().includes(item.provider)) item.provider = 'kling';
     const model = getProjectModel(item);
     if (!model) return item;
@@ -2155,6 +2230,7 @@
   }
 
   function recalcProjectItem(item, force = false) {
+    if (retiredExpense(item)) return item;
     const key = [item.modelId,item.variantId,item.duration].join('::');
     if (!force && Number.isFinite(item.rub) && (item.units > 0 || item.finance) && !item.calcError) return item;
     delete item.dreaminaSnapshot;
@@ -2195,22 +2271,35 @@
     return `<div class="project-duration-slider"><input class="project-duration-range" type="range" min="${esc(range.min)}" max="${esc(range.max)}" step="${esc(range.step)}" value="${esc(normalized)}"><output class="project-duration-value">${esc(normalized)} сек</output></div>`;
   }
 
+  function bindEstimateRemoval(row, item, archived = false) {
+    row.querySelector('.remove').addEventListener('click', () => {
+      if (activeProject()?.status !== 'active') return;
+      if (archived && !confirm('Удалить архивную позицию из сметы? Этого тарифа больше нет в каталоге.')) return;
+      projectItems = projectItems.filter(x => x.id !== item.id);
+      saveLocal();
+      renderProject();
+    });
+  }
+
   function projectRow(item, index) {
-    if ((item.units > 0 || item.finance) && !pricing.models.some(m => m.id === item.modelId && m.provider === item.provider && m.variants.some(v => v.id === item.variantId))) {
+    const available = pricing.models.some(m => m.id === item.modelId && m.provider === item.provider && m.variants.some(v => v.id === item.variantId));
+    if (retiredExpense(item) || (!available && (item.units>0 || item.finance))) {
       const row = document.createElement('article');
       row.className = 'project-editor';
-      row.innerHTML = `<strong>${esc(item.name)} · ${esc(item.variant)} · ${esc(item.duration)} сек</strong><span>Сохранённая цена за генерацию ${fmtMoney(item.rub)}. Этой модели или режима нет в текущей базе.</span>`;
+      row.dataset.id = item.id;
+      row.innerHTML = `<div class="project-editor-head">
+        <strong>Позиция ${index + 1} · ${esc(item.name || item.modelName || item.modelId)} · ${esc(item.variant || item.variantLabel || item.variantId)} · ${esc(item.duration)} с</strong>
+        <button class="remove" type="button" aria-label="Удалить архивную позицию">${removeIcon}</button>
+      </div><span class="muted">Архивная позиция. Сохранена цена на момент расчёта.</span>
+      <div class="project-line-result"></div>`;
+      bindEstimateRemoval(row,item,true);
+      updateProjectLineResult(row,item);
       return row;
     }
     const model = getProjectModel(item);
     const variant = getProjectVariant(item, model);
     const providerModels = modelsForProvider(item.provider);
     const manualNeeded = variant?.billing?.type === 'manual_required' && !hasManualTokenTariff(model.id, variant.id, item.duration);
-    const rowBase = item.rub * item.qty;
-    const rowExtraCount = item.qty * (item.generationsPerVideo - 1);
-    const rowExtra = item.rub * rowExtraCount;
-    const rowGenerationCount = item.qty * item.generationsPerVideo;
-
     const row = document.createElement('article');
     row.className = 'project-editor';
     row.dataset.id = item.id;
@@ -2218,7 +2307,7 @@
       <div class="project-editor-head">
         <strong>Позиция ${index + 1}</strong>
         <button type="button" class="quiet to-actual">В расходы →</button>
-        <button class="remove" type="button" aria-label="Удалить позицию">×</button>
+        <button class="remove" type="button" aria-label="Удалить позицию">${removeIcon}</button>
       </div>
       <div class="project-editor-grid">
         <div class="field">
@@ -2262,20 +2351,11 @@
           <input class="project-manual" type="number" min="0.01" step="0.01" value="${manualNeeded ? esc(item.manualUnits || '') : ''}" placeholder="Указать расход">
         </div>
       </div>
-      <div class="project-line-result ${item.calcError ? 'has-error' : ''}">
-        ${item.calcError
-          ? `<span>⚠ ${esc(item.calcError)}</span>`
-          : `<span>${fmtMoney(item.rub)} / генерация</span><span>Готовые: ${item.qty} шт. · ${fmtMoney(rowBase)}</span><span>Повторы: ${rowExtraCount} шт. · ${fmtMoney(rowExtra)}</span><strong>Всего ${rowGenerationCount} генераций: ${fmtMoney(rowBase + rowExtra)}</strong>${calculationNoteMarkup(item.calculationNote)}${syntexCompareMarkup('project-syntex-compare')}`}
-      </div>`;
+      <div class="project-line-result"></div>`;
 
-    bindInlineSyntexComparison(row, () => syntexComparison(item.modelId, item.variantId, item.duration, rowGenerationCount, item.manualUnits));
-
+    updateProjectLineResult(row,item);
     if(studio)row.querySelector('.to-actual').addEventListener('click',()=>studio.intoDraft(item));
-    row.querySelector('.remove').addEventListener('click', () => {
-      projectItems = projectItems.filter(x => x.id !== item.id);
-      saveLocal();
-      renderProject();
-    });
+    bindEstimateRemoval(row,item);
 
     row.querySelector('.project-provider').addEventListener('change', event => {
       item.provider = event.target.value;
@@ -2408,19 +2488,35 @@
     const rowExtraCount = item.qty * (item.generationsPerVideo - 1);
     const rowExtra = item.rub * rowExtraCount;
     const rowGenerationCount = item.qty * item.generationsPerVideo;
-    box.innerHTML = `<span>${fmtMoney(item.rub)} / генерация</span><span>Готовые: ${item.qty} шт. · ${fmtMoney(rowBase)}</span><span>Повторы: ${rowExtraCount} шт. · ${fmtMoney(rowExtra)}</span><strong>Всего ${rowGenerationCount} генераций: ${fmtMoney(rowBase + rowExtra)}</strong>${calculationNoteMarkup(item.calculationNote)}${syntexCompareMarkup('project-syntex-compare')}`;
-    bindInlineSyntexComparison(box, () => syntexComparison(item.modelId, item.variantId, item.duration, rowGenerationCount, item.manualUnits));
+    box.innerHTML = `<span>${fmtMoney(item.rub)} / генерация</span><span>Готовые: ${item.qty} шт. · ${fmtMoney(rowBase)}</span><span>Повторы: ${rowExtraCount} шт. · ${fmtMoney(rowExtra)}</span><strong>Всего ${rowGenerationCount} генераций: ${fmtMoney(rowBase + rowExtra)}</strong>${calculationNoteMarkup(item.calculationNote)}${retiredExpense(item)?'':syntexCompareMarkup('project-syntex-compare')}`;
+    bindInlineSyntexComparison(box, () => compareProjectItem(item,rowGenerationCount));
   }
 
   function renderProjectMeta() {
     if (!$('laborPerVideoRub')) return;
+    const costOnly = projectMeta.costOnly===true;
+    const fixed = projectMeta.priceMode==='fixed' || projectMeta.priceMode==='custom';
+    $('costOnly').checked = costOnly;
+    $('costOnly').disabled = activeProject()?.status==='completed';
+    $('estimateTab').hidden = costOnly;
+    $('planAndActual').hidden = costOnly;
+    $('costOutcome').hidden = !costOnly;
+    $('personalImagesToggle').hidden = !costOnly || activeProject()?.status==='completed';
+    $('personalImagePrice').hidden = !costOnly;
+    $('includeActualImages').checked = projectMeta.includeImages;
+    $('actualImageUnitRub').value = projectMeta.imageUnitRub;
     $('laborPerVideoRub').value = projectMeta.laborPerVideoRub;
-    $('priceModeCalculated').checked = projectMeta.priceMode !== 'custom';
-    $('priceModeCustom').checked = projectMeta.priceMode === 'custom';
+    $('priceModeCalculated').checked = !fixed;
+    $('priceModeCustom').checked = fixed;
     $('customQuotedPrice').value = projectMeta.customQuotedPrice || '';
     $('priceRounding').value = projectMeta.priceRounding;
-    $('calculateWorkPrice').textContent = projectMeta.showWorkPrice ? 'Пересчитать цену' : 'Показать цену';
-    $('customPriceField').classList.toggle('hidden', projectMeta.priceMode !== 'custom');
+    $('perVideoField').hidden = fixed;
+    $('roundingField').hidden = projectMeta.priceMode==='fixed';
+    $('calculateWorkPrice').hidden = fixed || projectMeta.showWorkPrice;
+    $('customPriceField').classList.toggle('hidden', !fixed);
+    $('paymentHint').textContent = !fixed ? 'Цена для заказчика = смета + доплата за каждое готовое видео.' :
+      projectMeta.priceMode==='custom' ? 'Сохранены прежние условия и округление. При вводе новой суммы она станет точной ценой за весь проект.' :
+      'Вся оплата от заказчика. Генерации и изображения вычитаются из этой суммы.';
     $('includeImages').checked = projectMeta.includeImages;
     $('plannedImages').value = projectMeta.plannedImages;
     $('actualImages').value = projectMeta.actualImages;
@@ -2495,7 +2591,7 @@
         ? `Ручной тариф ${fmtNum(result.manualTokensPerSecond, 2)} токенов / сек · ${actualDraft.duration} сек`
         : `${fmtNum(result.units, 2)} ${pricing.providers[model.provider].unit === 'credits' ? 'credits' : 'токенов'} · ${actualDraft.duration} сек`;
       $('actualDraftResult').innerHTML = `<span>${detail}${result.calculationNote ? `<br>${esc(result.calculationNote)}` : ''}</span><strong>${fmtMoney(result.rub)}</strong>${syntexCompareMarkup('actual-draft-syntex')}`;
-      bindInlineSyntexComparison($('actualDraftResult'), () => syntexComparison(model.id, variant.id, actualDraft.duration, 1, actualDraft.manualUnits));
+      bindInlineSyntexComparison($('actualDraftResult'), () => syntexComparison(model.id,variant.id,actualDraft.duration,1,actualDraft.manualUnits,studio?.inputs('actual',variant)));
       $('addActualGeneration').disabled = false;
       studio?.showResult('actual',result);
     } catch (error) {
@@ -2510,26 +2606,30 @@
     const f=item.finance;
     if (!f) return '';
     const pack=f.packageCurrency
-      ? fmtNum(f.packagePrice,8)+' '+esc(f.packageCurrency)+' / '+fmtNum(f.packageCredits,4)+' кр.'
+      ? fmtNum(f.packagePrice,8)+' '+esc(f.packageCurrency)+' / '+fmtNum(f.packageCredits,4)+(item.provider==='syntex'?' ток.':' кр.')
       : 'Нет исходных параметров пакета';
     return '<details class="finance-details"><summary>Стоимость при записи</summary>'+
       '<div>'+esc(f.packageName)+' · '+pack+'</div>'+
       (f.legacy ? '' : '<div>USD/RUB '+fmtNum(f.usdRub,8)+' · USD/SEK '+fmtNum(f.usdSek,8)+'</div>'+
         '<div>'+(f.packageCurrency==='RUB'?'Рублёвый пакет без надбавки':markupLabel(f)+' · курс '+fixed(f.effectiveUsdRub,4)+' ₽')+'</div>')+
       '<div>'+fixed(f.unitRub,6)+' ₽ за единицу · '+asRub(f.rub)+'</div>'+
-      '<div>'+(f.operation==='reprice'?'Пересчитано':f.operation==='repeat'?'Точный повтор':'Записано')+' · '+dateTime(f.recordedAt)+'</div></details>';
+      '<div>'+(f.operation==='reprice'?'Пересчитано':f.operation==='repeat'?'Повтор расхода':'Записано')+' · '+dateTime(f.recordedAt)+'</div></details>';
   }
 
   let pendingReprice = null;
+  function repriceItems() {
+    return (projectMeta.costOnly ? actualItems : [...projectItems,...actualItems])
+      .filter(i=>canUseProvider(i.provider) && pricing.providers[i.provider] && i.units>0);
+  }
   function openReprice() {
     const project=activeProject();
     if (!project) return;
-    const ids=[...new Set([...projectItems,...actualItems].map(t=>t.provider))]
-      .filter(id=>id!==PRIVATE_PROVIDER_ID && pricing.providers[id] && pricing.providers[id].appearance!=='plus');
-    if (!ids.length) { alert('Нет строк для пересчёта. Специальный тариф Dreamina Plus фиксирован.'); return; }
+    const ids=[...new Set(repriceItems().map(t=>t.provider))];
+    if (!ids.length) { alert('Нет строк для пересчёта. Архивные тарифы не пересчитываются.'); return; }
     $('repriceTitle').textContent=project.name;
     $('repriceProvider').innerHTML=ids.map(id=>'<option value="'+esc(id)+'">'+esc(pricing.providers[id].name)+'</option>').join('');
-    $('repriceScope').value='both';
+    $('repriceScope').value=projectMeta.costOnly?'actual':'both';
+    $('repriceScope').disabled=Boolean(projectMeta.costOnly);
     fillRepricePackages();
     $('repriceDialog').showModal();
   }
@@ -2562,11 +2662,13 @@
       const result=proposedChange();
       const {pack,before,after,count,skipped}=result;
       const cost=calc.packageCost(pack,settings);
-      const rows=[['Смета','estimateCost'],['Расходы','actualCost'],['Цена заказчику','quotedPrice'],['Прибыль','actualProfit']];
+      const rows=before.costOnly ? [['Расходы','actualCost']] : [['Смета','estimateCost'],['Расходы','actualCost']];
+      if (before.hasPrice) rows.push(['Цена заказчику','quotedPrice'],['Прибыль','actualProfit']);
       $('repriceBasis').textContent=fixed(cost.unitRub,6)+' ₽ за единицу · '+(pack.currency==='RUB'?'без надбавки':'курс '+fixed(cost.effectiveUsdRub,4)+' ₽/$');
       $('repriceLines').innerHTML=rows.map(([title,k])=>{
         const delta=after[k]-before[k];
-        return '<tr><th scope="row">'+title+'</th><td>'+asRub(before[k])+'</td><td>'+asRub(after[k])+'</td><td>'+(delta>0?'+':'')+asRub(delta)+'</td></tr>';
+        const cell = (value, prefix='')=>'<td class="'+(k==='actualProfit' && value<0?'negative-value':'')+'">'+prefix+asRub(value)+'</td>';
+        return '<tr><th scope="row">'+title+'</th>'+cell(before[k])+cell(after[k])+cell(delta,delta>0?'+':'')+'</tr>';
       }).join('');
       $('repriceStatus').textContent=(count?'Строк к изменению — '+count+'.':'Изменений нет.')+(skipped?' Пропущено строк без расхода кредитов — '+skipped+'.':'');
       pendingReprice=result.stamp;
@@ -2651,8 +2753,10 @@
     studio?.last();
     $('actualEmpty').classList.toggle('hidden', actualItems.length > 0);
     const unitFor = provider => provider === 'kling' || provider === 'dreamina' ? 'кр.' : 'ток.';
-    $('actualList').innerHTML = actualItems.map((item, index) => `
-      <article class="actual-item" data-id="${esc(item.id)}">
+    $('actualList').innerHTML = actualItems.map((item, index) => {
+      const archived=retiredExpense(item);
+      return `
+      <article class="actual-item${archived?' retired':''}" data-id="${esc(item.id)}">
         <div class="actual-index">${index + 1}</div>
         <div class="actual-copy">
           <strong>${esc(item.modelName || item.modelId)}</strong>
@@ -2660,25 +2764,26 @@
           ${calculationNoteMarkup(item.calculationNote)}
           ${financeDetails(item)}
         </div>
-        <div class="actual-cost"><strong>${fmtMoney(item.rub)}</strong>${syntexCompareMarkup('actual-syntex-compare')}</div>
-        <button class="actual-action actual-repeat" type="button" title="Повторить" aria-label="Повторить фактическую генерацию">
+        <div class="actual-cost"><strong>${fmtMoney(item.rub)}</strong>${archived?'':syntexCompareMarkup('actual-syntex-compare')}</div>
+        <button class="actual-action actual-repeat" ${archived?'hidden disabled':''} type="button" title="Повторить" aria-label="Повторить фактическую генерацию">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
         </button>
         <button class="actual-action actual-remove" type="button" title="Удалить" aria-label="Удалить фактическую генерацию">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 8 8 8M16 8l-8 8"/></svg>
+          ${removeIcon}
         </button>
-      </article>`).join('');
+      </article>`;
+    }).join('');
 
     $('actualList').querySelectorAll('.actual-item').forEach(row => {
       const item = actualItems.find(value => value.id === row.dataset.id);
-      if (item) bindInlineSyntexComparison(row, () => syntexComparison(item.modelId, item.variantId, item.duration, 1, item.provider === 'syntex' ? item.units : 0));
+      if (item) bindInlineSyntexComparison(row, () => compareProjectItem(item,1));
     });
 
     $('actualList').querySelectorAll('.actual-repeat').forEach(button => {
       button.addEventListener('click', () => {
         const id = button.closest('.actual-item')?.dataset.id;
         const source = actualItems.find(item => item.id === id);
-        if (!source || activeProject()?.status !== 'active') return;
+        if (!source || retiredExpense(source) || activeProject()?.status !== 'active') return;
         const recordedAt = new Date().toISOString();
         actualItems.push({
           ...JSON.parse(JSON.stringify(source)),
@@ -2729,7 +2834,7 @@
     renderProjectMeta();
     const list = $('projectList');
     list.innerHTML = '';
-    if (activeProject().status !== 'completed') projectItems.forEach((item, index) => list.appendChild(projectRow(item, index)));
+    if (!projectMeta.costOnly && activeProject().status !== 'completed') projectItems.forEach((item, index) => list.appendChild(projectRow(item, index)));
     renderActualDraft();
     renderActualList();
     renderTotals();
@@ -2743,15 +2848,9 @@
     const completed = project.status === 'completed';
     const builder = $('projectBuilder');
     builder.classList.toggle('project-builder-completed', completed);
-    const completionPanel = builder.querySelector('.project-completion-panel');
     const overview = $('completedOverview');
     overview.classList.toggle('hidden', !completed);
-    if (completed) {
-      renderCompletedOverview();
-      if(!studio)builder.appendChild(completionPanel);
-    } else {
-      if(!studio)$('actualExpenses').querySelector('.project-subbody').appendChild(completionPanel);
-    }
+    if (completed) renderCompletedOverview();
     $('activeProjectStatus').textContent = completed ? 'Завершённый проект' : 'Открытый черновик';
     $('activeProjectUpdated').textContent = completed
       ? `Завершён ${formatProjectDate(project.completedAt)}`
@@ -2759,18 +2858,12 @@
     $('renameProject').classList.toggle('hidden', completed);
     $('completeProject').textContent = completed ? 'Вернуть в работу' : 'Завершить проект';
     $('completeProject').className = completed ? 'btn secondary complete-project-btn' : 'btn complete-project-btn';
-    $('completionPanelKicker').textContent = completed ? 'Проект сохранён' : 'Финальный шаг';
-    $('completionPanelTitle').textContent = completed ? 'Проект завершён' : 'Завершить проект';
-    $('completionPanelText').textContent = completed
-      ? 'Для изменения строк верните проект в работу. Стоимость кредитов можно пересчитать отдельно с подтверждением.'
-      : 'Проверьте фактические расходы. После завершения проект сохранится в истории.';
 
-    $('repriceProject').disabled = ![...projectItems,...actualItems].some(i=>i.provider!==PRIVATE_PROVIDER_ID && pricing.providers[i.provider] && pricing.providers[i.provider].appearance!=='plus' && i.units>0);
     if (completed) {
       $('estimateDetails').open = false;
       $('actualExpenses').open = false;
       builder.querySelectorAll('input, select, button').forEach(control => {
-        if (control.dataset.stage || control.id === 'repriceProject' || control.id === 'completeProject' || control.id === 'closeProject' || control.id === 'newProjectFromWorkspace' || control.classList.contains('syntex-compare') || control.disabled) return;
+        if (control.dataset.stage || control.dataset.help || control.id === 'repriceProject' || control.id === 'completeProject' || control.id === 'closeProject' || control.id === 'newProjectFromWorkspace' || control.classList.contains('syntex-compare') || control.disabled) return;
         control.disabled = true;
         control.dataset.completionDisabled = 'true';
       });
@@ -2785,8 +2878,10 @@
   function renderCompletedOverview() {
     if (activeProject()?.status !== 'completed') return;
     const totals = window.AIVideoCalculator.calculateProject(projectItems, projectMeta, actualItems);
-    $('completedOverview').innerHTML = [['Цена заказчику', totals.quotedPrice], ['Себестоимость', totals.actualCost], ['Прибыль', totals.actualProfit]]
-      .map(([label, value]) => `<div class="metric"><span>${label}</span><strong>${fmtMoney(value)}</strong></div>`).join('');
+    const summary = totals.hasPrice ? [['Цена заказчику', totals.quotedPrice], ['Себестоимость', totals.actualCost], ['Прибыль', totals.actualProfit]]
+      : [['Себестоимость', totals.actualCost]];
+    $('completedOverview').innerHTML = summary
+      .map(([label, value]) => `<div class="metric"><span>${label}</span><strong class="${value<0?'negative-value':''}">${fmtMoney(value)}</strong></div>`).join('');
   }
 
   function formatProjectDate(value) {
@@ -2823,19 +2918,25 @@
         card.innerHTML = `
           <div class="history-copy">
             <strong>${esc(project.name)}</strong>
-            <span>${completed ? 'Завершён ' + formatProjectDate(project.completedAt) : 'Изменён ' + formatProjectDate(project.updatedAt)} · Смета · ${(project.items || []).length} · Записей · ${(project.actualItems || []).length}</span>
+            <span>${completed ? 'Завершён ' + formatProjectDate(project.completedAt) : 'Изменён ' + formatProjectDate(project.updatedAt)} · ${totals.costOnly ? 'По себестоимости' : 'Смета · '+(project.items || []).length} · Записей · ${(project.actualItems || []).length}</span>
           </div>
           <div class="history-finance">
-            <div><span>Смета</span><strong>${fmtMoney(totals.estimateCost)}</strong></div>
-            ${project.meta?.showWorkPrice ? `<div class="client-price"><span>Заказчику</span><strong>${fmtMoney(totals.quotedPrice)}</strong></div>` : ''}
-            <div><span>Факт</span><strong>${fmtMoney(totals.actualCost)}</strong></div>
-            <div class="profit"><span>Прибыль</span><strong>${fmtMoney(totals.actualProfit)}</strong></div>
+            ${totals.costOnly ? '' : `<div><span>Смета</span><strong>${fmtMoney(totals.estimateCost)}</strong></div>`}
+            ${totals.hasPrice && (project.meta?.showWorkPrice || totals.priceMode==='fixed') ? `<div class="client-price"><span>Заказчику</span><strong>${fmtMoney(totals.quotedPrice)}</strong></div>` : ''}
+            <div><span>${totals.costOnly?'Себестоимость':'Факт'}</span><strong>${fmtMoney(totals.actualCost)}</strong></div>
+            ${totals.hasPrice ? `<div class="profit"><span>Прибыль</span><strong class="${totals.actualProfit<0?'negative-value':''}">${fmtMoney(totals.actualProfit)}</strong></div>` : ''}
           </div>
           <div class="history-actions">
-            <button class="btn secondary history-open" type="button" ${project.id === activeProjectId ? 'disabled' : ''}>${project.id === activeProjectId ? 'Открыт' : completed ? 'Посмотреть' : 'Открыть'}</button>
-            <button class="history-delete" type="button" aria-label="Удалить проект ${esc(project.name)}">×</button>
+            <button class="btn secondary history-open" type="button" aria-label="${completed ? 'Посмотреть' : 'Открыть'} проект ${esc(project.name)}" ${project.id === activeProjectId ? 'disabled' : ''}>${project.id === activeProjectId ? 'Открыт' : completed ? 'Посмотреть' : 'Открыть'}</button>
+            <button class="history-delete" type="button" aria-label="Удалить проект ${esc(project.name)}">${removeIcon}</button>
           </div>`;
         card.querySelector('.history-open').addEventListener('click', () => openSavedProject(project.id));
+        card.addEventListener('click', event => {
+          if (event.target.closest('button, a, input, select, textarea, summary') || event.defaultPrevented) return;
+          const selection = window.getSelection?.();
+          if (selection && !selection.isCollapsed && card.contains(selection.anchorNode)) return;
+          openSavedProject(project.id);
+        });
         card.querySelector('.history-delete').addEventListener('click', () => deleteSavedProject(project.id));
         list.appendChild(card);
       });
@@ -2848,6 +2949,7 @@
 
   function renderTotals() {
     if (!pricing) return;
+    $('repriceProject').disabled = !repriceItems().length;
     $('estimateSyntexComparison')?.classList.add('hidden');
     $('actualSyntexComparison')?.classList.add('hidden');
     $('compareEstimateSyntex')?.setAttribute('aria-expanded', 'false');
@@ -2865,17 +2967,23 @@
     $('estimateImageTotal').textContent = fmtMoney(totals.plannedImageCost);
     $('estimateImageCount').textContent = totals.includeImages ? `${totals.plannedImages} × ${fmtMoney(projectMeta.imageUnitRub)}` : 'выключено';
 
-    if (projectMeta.showWorkPrice && totals.estimateCost >= 0) {
+    const showPrice = totals.hasPrice && (projectMeta.showWorkPrice || totals.priceMode==='fixed');
+    const fixed = totals.priceMode==='fixed' || totals.priceMode==='custom' && totals.customQuotedPrice>0;
+    $('projectBalance').hidden = !fixed || !showPrice;
+    $('projectBalance').textContent = showPrice && fixed ?
+      (totals.actualProfit<0?'Сверх бюджета':'Остаток')+' · '+fmtMoney(totals.actualProfit) : '';
+    $('projectBalance').classList.toggle('negative-value',totals.actualProfit<0);
+    if (showPrice) {
       $('workPriceResult').classList.remove('hidden');
       $('workPrice').textContent = fmtMoney(totals.quotedPrice);
       $('activeProjectPrice').textContent = 'Цена для заказчика · ' + fmtMoney(totals.quotedPrice);
       $('activeProjectPrice').classList.remove('hidden');
-      $('workPriceLabel').textContent = 'Цена для заказчика';
-      const source = totals.priceMode === 'custom'
-        ? `Своя цена ${fmtMoney(totals.priceBeforeRounding)}`
-        : `Себестоимость ${fmtMoney(totals.estimateCost)} + ${totals.readyVideos} готовых видео × ${fmtMoney(totals.laborPerVideoRub)}`;
+      $('workPriceLabel').textContent = fixed ? 'Фиксированная цена' : 'Цена для заказчика';
+      const source = fixed ? 'После расходов по смете останется '+fmtMoney(totals.plannedProfit) :
+        'Смета '+fmtMoney(totals.estimateCost)+' + '+totals.readyVideos+' × '+fmtMoney(totals.laborPerVideoRub);
       const rounding = totals.priceRounding === 'up' ? ' · округлено вверх до 100 ₽' : totals.priceRounding === 'down' ? ' · округлено вниз до 100 ₽' : '';
-      $('workPriceMeta').textContent = `${source} = ${fmtMoney(totals.quotedPrice)}${rounding}.`;
+      $('workPriceMeta').textContent = source+rounding;
+      $('workPriceMeta').classList.toggle('negative-value',totals.plannedProfit<0);
     } else {
       $('workPriceResult').classList.add('hidden');
       $('activeProjectPrice').classList.add('hidden');
@@ -2889,10 +2997,19 @@
     $('actualImagesTotal').textContent = fmtMoney(totals.actualImageCost);
     $('actualImagesCount').textContent = totals.includeImages ? `${totals.actualImages} × ${fmtMoney(projectMeta.imageUnitRub)}` : 'выключено';
     $('actualTotal').textContent = fmtMoney(totals.actualCost);
-
+    if (totals.costOnly) {
+      $('costVideoLabel').textContent='Видеогенерации · '+totals.actualVideoGenerations;
+      $('costVideos').textContent=fmtMoney(totals.actualVideoCost);
+      $('costImageRow').hidden=!totals.includeImages;
+      $('costImageLabel').textContent='Изображения · '+totals.actualImages;
+      $('costImages').textContent=fmtMoney(totals.actualImageCost);
+      $('costTotal').textContent=fmtMoney(totals.actualCost);
+      return;
+    }
     $('compareEstimate').textContent = fmtMoney(totals.estimateCost);
     $('compareActual').textContent = fmtMoney(totals.actualCost);
-    $('plannedProfit').textContent = fmtMoney(totals.plannedProfit);
+    $('plannedProfit').textContent = totals.hasPrice ? fmtMoney(totals.plannedProfit) : '—';
+    $('plannedProfit').classList.toggle('negative-value',totals.plannedProfit<0);
     const hasActual = totals.actualVideoGenerations > 0 || (totals.includeImages && totals.actualImages > 0);
     if (!hasActual) {
       $('varianceLabel').textContent = 'Отклонение';
@@ -2900,7 +3017,7 @@
       $('varianceValue').className = '';
       $('actualProfit').textContent = '—';
       $('actualProfit').className = '';
-      $('actualProfitMeta').textContent = 'Добавь фактические генерации, чтобы сравнить план и факт.';
+      $('actualProfitMeta').textContent = totals.hasPrice ? 'Добавьте расходы, чтобы сравнить план и факт.' : 'Укажите цену проекта в смете.';
       return;
     }
 
@@ -2918,15 +3035,20 @@
       $('varianceValue').textContent = fmtMoney(0);
       $('varianceValue').className = '';
     }
+    if (!totals.hasPrice) {
+      $('actualProfit').textContent = '—';
+      $('actualProfit').className = '';
+      $('actualProfitMeta').textContent = 'Укажите фиксированную цену в смете.';
+      return;
+    }
     $('actualProfit').textContent = fmtMoney(totals.actualProfit);
     $('actualProfit').className = totals.actualProfit < 0 ? 'negative-value' : 'positive-value';
-    $('actualProfitMeta').textContent = `${totals.priceMode === 'custom' ? 'Цена для заказчика' : 'Расчётная цена'} ${fmtMoney(totals.quotedPrice)} − текущий фактический расход ${fmtMoney(totals.actualCost)}.` + (activeProject()?.status==='completed' ? '' : ' До завершения проекта результат предварительный.');
+    $('actualProfitMeta').textContent = `${fixed ? 'Цена для заказчика' : 'Расчётная цена'} ${fmtMoney(totals.quotedPrice)} − текущий фактический расход ${fmtMoney(totals.actualCost)}.` + (activeProject()?.status==='completed' ? '' : ' До завершения проекта результат предварительный.');
   }
 
   function renderUnitPrices() {
     if (!pricing) return;
     packageProviders.forEach(renderPackagePreview);
-    $('dreaminaPlusUnitPrice').textContent = fmtUnitMoney(window.AIVideoCalculator.unitPriceRub('dreamina-plus', settings, pricing));
   }
 
   function renderDataStatus(warning) {
@@ -2954,7 +3076,7 @@
         ...failed.map(f => f.title + ' · цена неизвестна · ' + f.reason + (f.retained != null ? ' · сохранено ' + f.retained : '')),
         ...(local.changed || []).map(c => c.title + ' · ' + c.from + ' → ' + c.to),
         ...(local.changes || []).map(c => c.model + ' · ' + c.variant + ' · ' + c.duration + ' с · база ' + c.old + ' → ' + c.units),
-        'Вне проверки: повышение Draft, постобработка и Dreamina Plus.',
+        'Вне проверки: повышение Draft и постобработка.',
         'Нет сопоставления: ' + (local.unmapped || []).join(', ')
       ].join('\n');
     }
@@ -3082,23 +3204,22 @@
       name: provider.name,
       tokenRub: window.AIVideoCalculator.unitPriceRub(providerId, settings, pricing),
       tokenCurrency: provider.package.currency, tokenPrice: provider.package.price / provider.package.units,
-      appearance: providerId === PRIVATE_PROVIDER_ID || provider.appearance === 'plus' ? 'plus' : 'custom',
+      appearance: 'custom',
       models
     };
   }
 
   function exportTariffs() {
     const providerIds = [...customProviderIds()];
-    if (canUseProvider(PRIVATE_PROVIDER_ID)) providerIds.unshift(PRIVATE_PROVIDER_ID);
     const providers = [...new Set(providerIds)].map(portableProvider).filter(Boolean);
     if (!providers.length) {
-      $('dataStatus').textContent = 'Нет собственных или доступных приватных тарифов для экспорта.';
+      $('dataStatus').textContent = 'Нет собственных тарифов для экспорта.';
       return;
     }
     downloadJson({
       type: 'ai-video-calc-tariffs',
       schemaVersion: 1,
-      appVersion: '4.9',
+      appVersion: '5.0',
       exportedAt: new Date().toISOString(),
       providers
     }, 'ai-video-calc-tariffs.json');
@@ -3137,6 +3258,7 @@
       settings.customTariffs ||= [];
       let imported = 0;
       for (const providerData of data.providers) {
+        if (retiredTariff(providerData)) continue;
         const providerName = String(providerData?.name || '').trim().slice(0, 60);
         const tokenRub = Number(providerData?.tokenRub);
         const providerKey = String(providerData?.key || providerName).trim().slice(0, 120);
@@ -3164,7 +3286,7 @@
               tokenRub,
               tokenCurrency: ['SEK','RUB','USD'].includes(providerData.tokenCurrency) ? providerData.tokenCurrency : 'RUB',
               tokenPrice: Number(providerData.tokenPrice) > 0 ? Number(providerData.tokenPrice) : tokenRub,
-              appearance: providerData.appearance === 'plus' ? 'plus' : 'custom',
+              appearance: 'custom',
               portableProviderKey: providerKey,
               modelId,
               modelName,
@@ -3200,14 +3322,14 @@
   function exportData() {
     syncActiveProjectState(false);
     const payload = {
-      app: 'AI VIDEO CALC 4.9',
+      app: 'AI VIDEO CALC 5.0',
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       settings,
       activeProjectId,
       projects
     };
-    downloadJson(payload, 'ai-video-calc-v4.9-data.json');
+    downloadJson(payload, 'ai-video-calc-v5.0-data.json');
   }
 
   async function importData(event) {

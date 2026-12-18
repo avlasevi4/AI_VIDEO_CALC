@@ -1,10 +1,9 @@
 (function () {
   'use strict';
   const CACHE_KEY = 'ai-video-calc-v2-pricing-cache';
-  const PRICING_URL = './data/pricing.json?v=4.9.0';
+  const PRICING_URL = './data/pricing.json?v=5.0.0';
   const DREAMINA_SEEDANCE_25_MODELS = new Set([
-    'dreamina-seedance-25',
-    'dreamina-plus-seedance-25'
+    'dreamina-seedance-25'
   ]);
   const DREAMINA_SEEDANCE_25_VARIANTS = new Set([
     '480p',
@@ -17,6 +16,11 @@
 
   function normalizePricing(data) {
     if (!data || !Array.isArray(data.models)) return data;
+    // Older offline snapshots may still contain this retired service.
+    if (data.providers?.['dreamina-plus']) {
+      delete data.providers['dreamina-plus'];
+      data.models = data.models.filter(m=>m.provider!=='dreamina-plus');
+    }
 
     data.models.forEach(model => {
       if (!DREAMINA_SEEDANCE_25_MODELS.has(model?.id) || !Array.isArray(model.variants)) return;
@@ -241,6 +245,88 @@
       billing:{type:'duration_table', unitsByDuration, ...(allowed ? {allowedDurations:allowed} : {durationRange:{min,max,step:1}})}
     };
   }
+  // SYNTX samples: [mode, stable key, quality, seconds of one input, [[output, tokens], ...]].
+  // Keep the measured points independent of the formula used between them.
+  function syntexVariant(row, mode, key, quality, input, checked) {
+    const resolution = quality.split(' ')[0].toLowerCase();
+    const id = row.flat ? key : key + (input || '') + '-' + resolution;
+    const rate = row.rates[quality], inputRate = row.inputRates?.[quality] ?? rate;
+    const formula = row.formula || 'out';
+    const unitsByDuration = {}, samples = {};
+    const durations = row.only || Array.from({length:row.max-row.min+1}, (_,i)=>row.min+i);
+    for (const t of durations) {
+      // Work in hundredths. Kling Omni discards the second decimal, even at x.x9.
+      const extra = formula === 'minimum' ? Math.max(input,t) : formula === 'sum' ? input : 0;
+      const units = Math.round(rate*100)*t + Math.round(inputRate*100)*extra;
+      unitsByDuration[t] = formula === 'minimum' ? Math.floor(units/10)/10 : units/100;
+    }
+    for (const [,kind,q,seconds,points] of row.samples) {
+      if (kind !== key || q !== quality || (!row.matchInput && seconds !== input)) continue;
+      for (const [t,price] of points) {
+        if (row.matchInput && t !== seconds) continue;
+        unitsByDuration[t] = price;
+        samples[t] = seconds ? [seconds] : [];
+      }
+    }
+    const label = [row.flat && row.name, mode, input && 'вход '+input+' с',
+      quality === '—' ? 'качество не указано' : quality].filter(Boolean).join(' · ');
+    const alias = row.modelId === 'syntx-seedance' && key.startsWith('i2v-') ? key.slice(4) : undefined;
+    return {
+      id, label, alias, resolution, mode, inputSeconds:input, status:'verified',
+      catalog:{id:row.modelId, quality, mode, promo:false, rate, inputRate, formula,
+        flat:!!row.flat, matchInput:!!row.matchInput, maxRefs:row.maxRefs || 1, samples, checked, note:row.note || ''},
+      billing:{type:'duration_table', unitsByDuration, ...(row.only ? {allowedDurations:row.only} :
+        {durationRange:{min:row.min,max:row.max,step:1}})}
+    };
+  }
+
+  function withSyntex(data) {
+    const catalog = data.syntexCatalog;
+    if (!catalog?.rows?.length) return data;
+    const changed = new Map();
+    for (const row of catalog.rows) {
+      const id = row.modelId;
+      if (!changed.has(id)) {
+        const previous = data.models.find(m=>m.id===id && m.provider==='syntex');
+        changed.set(id, {id, provider:'syntex', name:row.name, status:'verified', ...previous,
+          sourceId:'syntx-video-live', verifiedAt:catalog.checked,
+          sourceNote:catalog.source+(row.flat ? '. Дата проверки указана для отдельных режимов.' : ''),
+          variants:[]});
+      }
+      const model = changed.get(id);
+      // Start new video selections at 5 s. A saved selection retains its own input length.
+      const inputs = row.maxInput ? [5,...Array.from({length:row.maxInput},(_,i)=>i+1).filter(t=>t!==5)] : [0];
+      const seen = new Set();
+      for (const [mode,key,quality] of row.samples) {
+        const group = key+'::'+quality;
+        if (seen.has(group)) continue;
+        seen.add(group);
+        for (const input of inputs) {
+          model.variants.push(syntexVariant(row,mode,key,quality,input,catalog.checked));
+        }
+      }
+    }
+    for (const model of changed.values()) {
+      const old = data.models.find(m=>m.id===model.id);
+      for (const v of old?.variants || []) {
+        const fresh = model.variants.find(x=>x.id===v.id);
+        // Keep unverified modes, manual keys and old projects on their existing IDs.
+        if (!fresh) model.variants.push(v);
+        else if (model.id.startsWith('syntx-happywan') && v.id.startsWith('t2v-')) {
+          for (const t of v.billing.confirmedDurations || []) {
+            if (fresh.catalog.samples[t] || v.billing.unitsPerSecond*t !== fresh.billing.unitsByDuration[t]) continue;
+            fresh.catalog.samples[t] = [];
+            (fresh.catalog.previousDates ||= {})[t] = old.verifiedAt;
+          }
+        }
+      }
+    }
+    const first = data.models.findIndex(m=>m.provider==='syntex');
+    data.models = data.models.filter(m=>!changed.has(m.id));
+    data.models.splice(Math.max(0,first),0,...changed.values());
+    return data;
+  }
+
   function withCatalog(data, includeDreamina = true) {
     const catalog = data.videoCatalog;
     if (!catalog?.rows?.length) return data;
@@ -285,13 +371,13 @@
       a.provider==='kling' ? 0 : b.name.localeCompare(a.name,'en',{numeric:true}) : a.provider === 'kling' ? -1 : 1);
     data.models = [...ordered,...data.models.filter(m=>!models.has(m.id))];
     if (includeDreamina) data.dreaminaCheck = {warning:'Оценки Dreamina и Kling от 18.12.2026. Списание может зависеть от условий аккаунта.'};
-    return data;
+    return withSyntex(data);
   }
 
   async function localPricing(base) {
     if (window.location?.origin !== 'http://127.0.0.1:8416') {
       if (!window.location?.origin) return base;
-      return base.videoCatalog ? withCatalog(JSON.parse(JSON.stringify(base))) : publishedPricing(base);
+      return base.videoCatalog ? withCatalog(JSON.parse(JSON.stringify(base))) : withSyntex(publishedPricing(base));
     }
     base = withCatalog(JSON.parse(JSON.stringify(base)), false);
     try {
