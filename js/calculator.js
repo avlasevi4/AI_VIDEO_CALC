@@ -143,10 +143,11 @@
         const date = quote.quoteDates[normalizedDuration]?.slice(0,10);
         quoteNote = exact ? (failed ? 'Прошлая оценка' : 'Оценка') + ' Dreamina · ' + date :
           'Расчётная цена · интерполяция между оценками Dreamina';
-        if (quote.estimatedInput) quoteNote = 'Расчётная цена · интерполяция по длине исходника и результата';
+        if (quote.estimatedInput) quoteNote = 'Расчётная цена по суммарной длине входных видео и результата';
         if (quote.published) {
           quoteStatus = 'estimate';
-          quoteNote = 'Базовая ставка Dreamina · 15.12.2026';
+          quoteNote = 'Базовая ставка Dreamina · ' + (quote.tariffDate || '15.12.2026');
+          if (quote.estimatedInput) quoteNote += ' · расчёт по сумме входных секунд';
         }
         quoteNote += ' · 16:9 · 1 результат';
       } catch (e) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-video-calc-v4.7-public-20261216';
+const CACHE_NAME = 'ai-video-calc-v4.8-public-20261218';
 const ASSETS = [
   './',
   './index.html',
@@ -9,12 +9,12 @@ const ASSETS = [
   './js/cloud.js',
   './js/calculator.js',
   './js/pricing.js',
-  './js/pricing.js?v=4.7.0',
+  './js/pricing.js?v=4.8.0',
   './js/projects.js',
   './js/app.js',
   './js/preferences.js',
   './data/pricing.json',
-  './data/pricing.json?v=4.7.0',
+  './data/pricing.json?v=4.8.0',
   './manifest.webmanifest',
   './icons/ai-calc-logo.png',
   './icons/pwa-logo-v5-192.png',

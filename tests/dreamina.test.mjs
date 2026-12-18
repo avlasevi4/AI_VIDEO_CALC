@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {credits,plan,matches,prompt,schemaCheck,cli,read,durationGrid} from '../scripts/dreamina-core.mjs';
+import {credits,plan,matches,prompt,schemaCheck,cli,read,durationGrid,slotTitle,batchBySlot} from '../scripts/dreamina-core.mjs';
 import {compile,base,analyzeGrid} from '../scripts/dreamina-build.mjs';
 const ctx={window:{}};
 for (const name of ['pricing','calculator']) vm.runInNewContext(readFileSync(new URL('../js/'+name+'.js', import.meta.url),'utf8'),ctx);
@@ -91,16 +91,31 @@ assert.equal(comparison.differences.length,10);
 assert.equal(comparison.differences[0][4]-comparison.differences[0][3],20);
 ctx.window.location = {origin:'https://example.org'};
 const web = await localPricing(base);
-assert.equal(web.models.filter(m=>m.provider==='dreamina').length,8);
-for (const [model,expected] of [['happywan',120],['seedance-25-flash',136]]) {
+assert.equal(web.models.filter(m=>m.provider==='dreamina').length,10);
+for (const [model,expected] of [['happywan',120],['seedance-25-flash',192]]) {
   const result=calculateSelection(web,{},'dreamina-'+model,'cli-first-720p',8);
   assert.equal(result.units,expected);
   assert.equal(result.quoteStatus,'estimate');
   assert.match(result.calculationNote,/Базовая ставка/);
 }
 assert.equal(calculateSelection(web,{},'dreamina-happywan','cli-video9-720p',8).units,255);
-assert.equal(calculateSelection(web,{},'dreamina-seedance-25','cli-video7-480p',8).units,210);
-assert.equal(calculateSelection(web,{},'dreamina-seedance-25-flash','keyframes-720p',8).units,136);
+assert.equal(calculateSelection(web,{},'dreamina-seedance-25','cli-video7-480p',8).units,195);
+assert.equal(calculateSelection(web,{},'dreamina-seedance-25-flash','keyframes-720p',8).units,192);
+const price26=(id,variant,d)=>calculateSelection(web,{},'dreamina-seedance-'+id,'cli-'+variant,d);
+for(const [id,res,plain,vid] of [['26-flash','720p',10,10],['26-flash','1080p',25,25],
+  ['26','720p',37,29],['26','1080p',91,91],['26','4k',145,145]]){
+  for(const d of [4,7,9,10,15,20,30]){
+    for(const mode of ['first','frames','t2v','image'])assert.equal(price26(id,mode+'-'+res,d).units,d*plain);
+    for(const n of [5,9,10,15,18,25])assert.equal(price26(id,'video'+n+'-'+res,d).units,(d+n)*vid);
+  }
+  assert.ok(!web.models.find(m=>m.id==='dreamina-seedance-'+id).variants.some(v=>v.resolution==='480p'));
+}
+assert.equal(calculateSelection(web,{},'dreamina-happywan','cli-video18-720p',9).units,405);
+assert.equal(price26('26-flash','video18-720p',9).units,270);
+const slots=Array.from({length:15},(_,i)=>({model:'seedance_2.6',modelId:'dreamina-seedance-26',resolution:i%2?'720p':'1080p'}));
+assert.equal(batchBySlot(slots).flat().length,slots.length);
+for(const batch of batchBySlot(slots))assert.equal(new Set(batch.map(slotTitle)).size,batch.length);
+await assert.rejects(cli('node edit video','--node-id','anything'),/Только черновики/);
 assert.equal(JSON.stringify(web.providers),JSON.stringify(base.providers));
 if(process.argv.includes('--live-snapshot')){
   const data=read('pricing.dreamina.json'), source=read('snapshot.json');

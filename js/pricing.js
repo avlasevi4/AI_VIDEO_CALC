@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const CACHE_KEY = 'ai-video-calc-v2-pricing-cache';
-  const PRICING_URL = './data/pricing.json?v=4.7.0';
+  const PRICING_URL = './data/pricing.json?v=4.8.0';
   const DREAMINA_SEEDANCE_25_MODELS = new Set([
     'dreamina-seedance-25',
     'dreamina-plus-seedance-25'
@@ -65,7 +65,7 @@
     if (!local || local.schemaVersion !== 2 || !Array.isArray(local.models)) return base;
     const data = JSON.parse(JSON.stringify(base));
     for (const incoming of local.models) {
-      if (incoming.provider !== 'dreamina' || !/^dreamina-(happywan(-prime)?|seedance-2(0(-fast|-mini)?|5(-draft|-flash)?))$/.test(incoming.id)) continue;
+      if (incoming.provider !== 'dreamina' || !/^dreamina-(happywan(-prime)?|seedance-2(0(-fast|-mini)?|5(-draft|-flash)?|6(-flash)?))$/.test(incoming.id)) continue;
       let model = data.models.find(m => m.id === incoming.id);
       if (!model) {
         model = {id:incoming.id, name:incoming.name, provider:'dreamina', status:'unverified', variants:[]};
@@ -102,6 +102,27 @@
             billing:{...low.billing, unitsByDuration, estimatedInput:true, published:!!local.published, confirmedDurations:[], quoteDates:{}}});
         }
       }
+      // Extend the input selector only where both video anchors support the same
+      // per-second price. Keep these options explicitly marked as estimates.
+      const extended = ['dreamina-seedance-26','dreamina-seedance-26-flash'].includes(incoming.id);
+      for (const v of inputs.filter(item => item.inputSeconds === 15)) {
+        const maxInput = extended ? 25 : incoming.id === 'dreamina-happywan' && v.resolution === '720p' ? 18 : 15;
+        if (maxInput <= 15 || v.billing.failedDurations.length) continue;
+        const prior = inputs.find(x => x.resolution === v.resolution && x.inputSeconds === 10);
+        if (!prior || prior.billing.failedDurations.length) continue;
+        const points = v.billing.confirmedDurations;
+        if (points.length < 2) continue;
+        const rate = v.billing.unitsByDuration[points[0]] / (points[0] + 15);
+        if (!(rate > 0) || !points.every(d => v.billing.unitsByDuration[d] === (d + 15) * rate
+            && prior.billing.unitsByDuration[d] === (d + 10) * rate)) continue;
+        for (let input=16; input<=maxInput; input++) {
+          const values = Object.fromEntries(points.map(d => [d, (d + input) * rate]));
+          additions.push({...v, inputSeconds:input, id:'cli-video'+input+'-'+v.resolution,
+            label:'Omni · видео '+input+' с · '+v.resolution, status:'unverified',
+            billing:{...v.billing, unitsByDuration:values, estimatedInput:true, published:!!local.published,
+              confirmedDurations:[], quoteDates:{}}});
+        }
+      }
       const legacy = model.variants.filter(v => !v.billing.cli);
       for (const v of legacy) {
         if (!v.billing.localQuote) v.label += ' · база';
@@ -109,7 +130,7 @@
       if (additions.length) model.variants = [...additions, ...legacy];
       else if (!legacy.length) data.models.splice(data.models.indexOf(model),1);
     }
-    data.dreaminaCheck = local.published ? {warning: 'Базовые ставки Dreamina от 15.12.2026. Цена в вашем аккаунте может отличаться.'} : local;
+    data.dreaminaCheck = local.published ? {warning: 'Seedance 2.5 и 2.6 проверены 18.12.2026, остальные ставки Dreamina — 15.12.2026. Цена в вашем аккаунте может отличаться.'} : local;
     return data;
   }
 
@@ -119,8 +140,10 @@
     const rates = [
       ['happywan', 'HappyWan', 45, [7,15,29]],
       ['happywan-prime', 'HappyWan Prime', 45, [9,20,40]],
-      ['seedance-25', 'Seedance 2.5', 30, [[17,14],37,67,[145,102]]],
-      ['seedance-25-flash', 'Seedance 2.5 Flash', 30, [8,17]],
+      ['seedance-26-flash', 'Seedance 2.6 Flash', 30, [null,10,25]],
+      ['seedance-26', 'Seedance 2.6', 30, [null,[37,29],91,145]],
+      ['seedance-25', 'Seedance 2.5', 30, [13,29,53,[145,102]]],
+      ['seedance-25-flash', 'Seedance 2.5 Flash', 30, [11,24]],
       ['seedance-25-draft', 'Seedance 2.5 Draft', 30, [13]],
       ['seedance-20', 'Seedance 2.0', 15, [6,13,36,98]],
       ['seedance-20-mini', 'Seedance 2.0 Mini', 15, [4,5]],
@@ -132,6 +155,8 @@
       const variants = [];
       for (const [kind,label,inputSeconds=0] of modes) {
         prices.forEach((value,i) => {
+          if (value == null) return;
+          const tariffDate = /^seedance-2[56]/.test(slug) ? '18.12.2026' : '15.12.2026';
           const resolution = ['480p','720p','1080p','4k'][i];
           const rate = Array.isArray(value) ? value[Number(inputSeconds>0)] : value;
           const unitsByDuration = {}, confirmedDurations = [];
@@ -144,7 +169,7 @@
           if (slug==='seedance-25' && kind==='frames' && i<3) alias=resolution;
           if (slug.startsWith('seedance-20') && kind==='t2v' && i>0) alias=resolution;
           variants.push({id:'cli-'+kind+'-'+resolution, label:label+' · '+resolution, resolution, alias,
-            inputSeconds, audio:'—', status:'manual', billing:{cli:true, published:true,
+            inputSeconds, audio:'—', status:'manual', billing:{cli:true, published:true, tariffDate,
               type:'duration_curve', durationRange:{min:4,max,step:1}, unitsByDuration,
               confirmedDurations, failedDurations:[], quoteDates:{}, roundDigits:1}});
         });
@@ -152,7 +177,7 @@
       return {id:'dreamina-'+slug, name, provider:'dreamina', variants};
     });
     const data = mergeDreamina(base, {schemaVersion:2, models, published:true});
-    if (!data.baseTariffDate || data.baseTariffDate < '2026-12-15') data.baseTariffDate = '2026-12-15';
+    if (!data.baseTariffDate || data.baseTariffDate < '2026-12-18') data.baseTariffDate = '2026-12-18';
     return data;
   }
 

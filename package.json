@@ -1,6 +1,6 @@
 {
   "name": "ai-video-calc",
-  "version": "4.7.0",
+  "version": "4.8.0",
   "private": true,
   "scripts": {
     "dreamina:update": "node scripts/dreamina-update.mjs",

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 export const home = resolve(import.meta.dirname,'../../AI_VIDEO_CALC_Dreamina');
 export const canvasName = 'AI VIDEO CALC — тарифы';
 const exe = join(process.env.LOCALAPPDATA || '', 'DreaminaCLI','dreamina-canvas.exe');
-const allowed = new Set(['version','schema','auth status','auth account','model list','canvas ls','node find','node show','node create video','node quote']);
+const allowed = new Set(['version','schema','auth status','auth account','model list','canvas ls','node find','node show','node create video','node edit video','node quote']);
 export function read(file, fallback) {
   const path = join(home,file);
   return existsSync(path) ? JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,'')) : fallback;
@@ -21,6 +21,8 @@ export function write(file,data) {
 }
 export async function cli(command,...args) {
   if(!allowed.has(command) || args.some(a=>/^--(run|yes|credit|profile|wait|submit)/.test(a))) throw Error('Недопустимая команда');
+  if (command==='node edit video' && (!['seedance_2.6','seedance_2.6_flash'].includes(args[args.indexOf('--model')+1])
+      || !String(args[args.indexOf('--title')+1]).startsWith('CALC 2.6 · '))) throw Error('Только черновики для проверки 2.6');
   let out;
   try {
     out=(await promisify(execFile)(existsSync(exe)?exe:'dreamina-canvas', [...command.split(' '),...args.map(String),'--profile','default','--format','json','--non-interactive'],{windowsHide:true,timeout:65000,maxBuffer:16000000})).stdout;
@@ -54,6 +56,7 @@ export async function canvas(){
 }
 export const models={
   dreamina_happywan:'dreamina-happywan',dreamina_happywan_prime:'dreamina-happywan-prime',
+  'seedance_2.6':'dreamina-seedance-26','seedance_2.6_flash':'dreamina-seedance-26-flash',
   'seedance_2.5':'dreamina-seedance-25','seedance_2.5_flash':'dreamina-seedance-25-flash',
   'seedance_2.5_draft':'dreamina-seedance-25-draft','seedance_2.0':'dreamina-seedance-20',
   'seedance_2.0_mini':'dreamina-seedance-20-mini','seedance_2.0_fast':'dreamina-seedance-20-fast'
@@ -67,6 +70,23 @@ export const scenarios={
   video15:['m2v',['neutral15.mp4'],'Omni · видео 15 с'],
   first:['first_last_frame',['first.png'],'Первый кадр']
 };
+// One private test draft per model and resolution for 2.6, reused across the grid.
+export function slotTitle(t){
+  return t.model.startsWith('seedance_2.6') ? 'CALC 2.6 · '+t.modelId+'-'+t.resolution+' · проверка ставок' : t.title;
+}
+export function batchBySlot(tasks){
+  const groups=[];
+  let group=[],slots=new Set();
+  for(const t of tasks){
+    const slot=slotTitle(t);
+    if(group.length>=8 || slots.has(slot)){
+      groups.push(group);group=[];slots=new Set();
+    }
+    slots.add(slot);group.push(t);
+  }
+  if(group.length)groups.push(group);
+  return groups;
+}
 export function durationGrid(min,max){
   const points=[min];
   for(let t=(Math.floor(min/5)+1)*5;t<max;t+=5)points.push(t);

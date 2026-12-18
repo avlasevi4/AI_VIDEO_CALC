@@ -2012,7 +2012,7 @@
         <div class="field project-wide">
           <label>Режим / качество</label>
           <select class="project-variant">${variantOptions(model, variant)}</select>
-          ${variant.inputSeconds ? `<label>Длина исходного видео<select class="project-ref">${referenceOptions(model, variant)}</select></label>` : ''}
+          ${variant.inputSeconds ? `<label>Суммарная длина видеовхода<select class="project-ref">${referenceOptions(model, variant)}</select></label>` : ''}
         </div>
         ${isFlashVideoVariant(model, variant) ? `<label class="discount-option project-wide"><input class="project-discount" type="checkbox" ${variant.id.endsWith('-full') ? '' : 'checked'}> Учитывать скидку</label>` : ''}
         <div class="field">
@@ -2755,7 +2755,7 @@
     downloadJson({
       type: 'ai-video-calc-tariffs',
       schemaVersion: 1,
-      appVersion: '4.7',
+      appVersion: '4.8',
       exportedAt: new Date().toISOString(),
       providers
     }, 'ai-video-calc-tariffs.json');
@@ -2856,14 +2856,14 @@
   function exportData() {
     syncActiveProjectState(false);
     const payload = {
-      app: 'AI VIDEO CALC 4.7',
+      app: 'AI VIDEO CALC 4.8',
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       settings,
       activeProjectId,
       projects
     };
-    downloadJson(payload, 'ai-video-calc-v4.7-data.json');
+    downloadJson(payload, 'ai-video-calc-v4.8-data.json');
   }
 
   async function importData(event) {
