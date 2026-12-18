@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-video-calc-v4.9-public-20261218';
+const CACHE_NAME = 'ai-video-calc-v4.9-public-20261218-fx1';
 const ASSETS = [
   './',
   './index.html',
@@ -23,7 +23,7 @@ const ASSETS = [
   './js/projects.js',
   './js/projects.js?v=4.9.0',
   './js/app.js',
-  './js/app.js?v=4.9.0',
+  './js/app.js?v=4.9.1',
   './js/preferences.js',
   './js/preferences.js?v=4.9.0',
   './data/pricing.json',

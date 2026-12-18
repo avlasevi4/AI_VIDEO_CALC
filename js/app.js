@@ -64,6 +64,7 @@
   let tariffSyncTimer = null;
   let lastCloudProjectSyncAt = 0;
   let foregroundSyncPromise = null;
+  let readyForRefresh = false;
 
   let settings = {
     displayCurrency: 'RUB',
@@ -540,6 +541,7 @@
     renderTariffReference();
     setProvider(availableProviderIds().includes(settings.lastCalculatorProvider) ? settings.lastCalculatorProvider : 'kling', false);
     await initCloudAccess();
+    readyForRefresh = true;
     renderProject();
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http') && location.origin !== 'http://127.0.0.1:8416') {
@@ -609,6 +611,8 @@
     document.querySelectorAll('.app-tab').forEach(button => button.addEventListener('click', () => setView(button.dataset.appView)));
     window.addEventListener('hashchange', () => setView(viewFromLocation(), false));
     window.addEventListener('online', async () => {
+      if (!readyForRefresh) return;
+      lastFxAttempt = 0;
       await synchronizeCloudProjects();
       await synchronizeCloudTariffs();
       refreshRate(true);
@@ -1105,11 +1109,13 @@
   }
 
   function refreshProjectsOnForeground() {
-    if (!document.hidden) refreshRate(true);
-    if (!cloudSession || document.hidden || Date.now() - lastCloudProjectSyncAt < 1500 || foregroundSyncPromise) return;
+    // pageshow may arrive during the initial guest → owner transition.
+    // init() requests rates once the active profile and its settings are ready.
+    if (!readyForRefresh || document.hidden || foregroundSyncPromise) return;
+    if (!cloudSession || Date.now() - lastCloudProjectSyncAt < 1500) return refreshRate(true);
     foregroundSyncPromise = synchronizeCloudProjects()
       .then(() => synchronizeCloudTariffs()).then(() => renderProject())
-      .finally(() => { foregroundSyncPromise = null; });
+      .finally(() => { foregroundSyncPromise = null; refreshRate(true); });
   }
 
   function scheduleActiveProjectSync() {
@@ -3002,6 +3008,7 @@
     }
     if (!silent && settings.manualRate && !confirm('Заменить ручные курсы текущими и включить автообновление?')) return;
     const seq=++rateRequest, epoch=projectLibraryEpoch;
+    const initialManual = settings.manualRate;
     const start=JSON.stringify(calc.rates(settings));
     updatingRate=true;
     lastFxAttempt=Date.now();
@@ -3021,7 +3028,9 @@
         } catch { /* An incomplete pair cannot replace either saved rate. */ }
         finally { clearTimeout(timer); }
       }
-      if (seq!==rateRequest || epoch!==projectLibraryEpoch || start!==JSON.stringify(calc.rates(settings))) {
+      if (seq!==rateRequest || epoch!==projectLibraryEpoch || initialManual!==settings.manualRate || start!==JSON.stringify(calc.rates(settings))) {
+        // A cancelled request must not suppress the next automatic update for an hour.
+        lastFxAttempt=0;
         $('rateStatus').textContent='Настройки изменились во время запроса. Сохранены ваши значения.';
         return;
       }

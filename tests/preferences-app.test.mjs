@@ -68,6 +68,7 @@ const bridge = `
       settings.usdRub = 80; settings.markupMode = 'none'; cloudSession = {user:{id:'owner'}};
       actualDraft = {provider:'dreamina-plus',modelId:'dreamina-plus-seedance-25',variantId:'720p',duration:10};
     },
+    refreshProjectsOnForeground, finishProfileLoad(){readyForRefresh=true;},
     get settings(){return settings}, get project(){return activeProject()},
     get provider(){return currentProvider}, set provider(value){currentProvider=value},
     set session(value){cloudSession=value},
@@ -230,5 +231,32 @@ assert.equal(partial.missing,1);
 app.settings.manualTokenTariffs['syntx-happywan::t2v-720p']={unitsByDuration:{10:87}};
 assert.equal(app.syntexComparison(basic.modelId,basic.variantId,10).units,87);
 assert.equal(app.syntexComparison('dreamina-happywan-prime',basic.variantId,10).units,100);
+assert.equal(JSON.stringify(project),before);
+// Initial pageshow precedes asynchronous restoration of the owner's settings.
+let fxCalls=0;
+context.AbortController=AbortController;
+context.fetch=async()=>{
+  fxCalls++;
+  return {ok:true,json:async()=>({base_code:'USD',time_last_update_utc:'Fri, 18 Dec 2026 00:02:31 +0000',rates:{RUB:83.315541,SEK:10.558634}})};
+};
+app.session=null;
+Object.assign(app.settings,{rateUpdatedAt:'',rateSource:'legacy',manualRate:false});
+await app.refreshProjectsOnForeground();
+assert.equal(fxCalls,0,'pageshow must wait for profile restoration');
+app.finishProfileLoad();
+const pending=app.refreshProjectsOnForeground();
+app.settings.manualRate=true;
+await pending;
+assert.equal(fxCalls,1);
+assert.equal(app.settings.rateSource,'legacy','a new manual preference takes priority over an outstanding fetch');
+app.settings.manualRate=false;
+await app.refreshProjectsOnForeground();
+assert.equal(fxCalls,2,'a cancelled attempt must not consume the hourly automatic refresh');
+assert.equal(app.settings.rateSource,'exchange');
+assert.equal(app.settings.usdRub,83.315541);
+assert.equal(app.settings.usdSek,10.558634);
+assert.ok(Date.parse(app.settings.rateUpdatedAt)>0);
+await app.refreshProjectsOnForeground();
+assert.equal(fxCalls,2,'successful refresh is cached');
 assert.equal(JSON.stringify(project),before);
 console.log('Application preferences, display-only costs, cloud settings and HappyWan comparisons OK');
