@@ -58,7 +58,8 @@ assert.equal(pricing.providers.syntex.package.price, 1690, 'SYNTX Pro долже
 assert.equal(pricing.providers.syntex.package.units, 680, 'SYNTX Pro должен содержать 680 токенов');
 assert.equal(pricing.providers['dreamina-plus'].package.price, 100, 'Dreamina Plus должен стоить 100 ₽');
 assert.equal(pricing.providers['dreamina-plus'].package.units, 10500, 'В пакете Dreamina Plus должно быть 10 500 токенов');
-assert.equal(pricing.providers.dreamina.package.price, 15, 'Dreamina Basic должен стоить 15 USD');
+assert.equal(pricing.providers.dreamina.package.price, 169, 'Dreamina Individual Basic должен стоить 169 SEK');
+assert.equal(pricing.providers.dreamina.package.currency, 'SEK');
 assert.equal(pricing.providers.dreamina.package.units, 1575, 'Dreamina Basic должен содержать 1 575 кредитов');
 
 const expectedDreaminaRates = {

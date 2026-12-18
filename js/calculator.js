@@ -6,39 +6,159 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  // FX is stored in market units per USD. Only the USD → RUB leg bears the markup.
+  const SWEDEN = Object.freeze({ price: 169, currency: 'SEK', units: 1575, preset: 'individual-se' });
+  const DEFAULT_FX = Object.freeze({
+    usdRub: 83.315541, usdSek: 10.558634, markupMode: 'percent', markupValue: 3,
+    rateSource: 'reserve', rateDate: '2026-12-18T00:02:31.000Z', rateUpdatedAt: '', manualRate: false
+  });
+  const packages = {
+    kling: { price: 8.8, currency: 'USD', units: 660, preset: 'standard-monthly' },
+    syntex: { price: 1690, currency: 'RUB', units: 680, preset: 'pro-monthly' },
+    dreamina: SWEDEN
+  };
+  const positive = (v, fallback) => Number.isFinite(+v) && +v > 0 ? +v : fallback;
+  const currencyOf = (v, fallback) => ['USD','SEK','RUB'].includes(v) ? v : fallback;
+  const packageKeys = id => ({
+    price: id+'PackagePrice', currency: id+'PackageCurrency', preset: id+'PackagePreset',
+    units: id+(id === 'kling' ? 'PackageCredits' : 'PackageTokens'),
+    legacy: id+(id === 'syntex' ? 'PackageRub' : 'PackageUsd')
+  });
+
+  function rates(s = {}) {
+    const usdRub = positive(s.usdRub, DEFAULT_FX.usdRub);
+    const usdSek = positive(s.usdSek, DEFAULT_FX.usdSek);
+    const markupMode = ['none','percent','fixed'].includes(s.markupMode) ? s.markupMode : 'percent';
+    const markupValue = markupMode === 'none' ? 0 : Math.max(0, safeNumber(s.markupValue ?? 3, 3));
+    const effectiveUsdRub = markupMode === 'percent' ? usdRub * (1 + markupValue / 100) : usdRub + markupValue;
+    if (!Number.isFinite(effectiveUsdRub)) throw Error('Слишком большая надбавка');
+    return { usdRub, usdSek, markupMode, markupValue, effectiveUsdRub };
+  }
+
+  function marketPair(data, cbr = false) {
+    const nominal = c => +c?.Value / +c?.Nominal;
+    const usdRub = cbr ? nominal(data?.Valute?.USD) : +data?.rates?.RUB;
+    const usdSek = cbr ? usdRub / nominal(data?.Valute?.SEK) : +data?.rates?.SEK;
+    const date = cbr ? data?.Date : data?.time_last_update_utc;
+    if (!positive(usdRub) || !positive(usdSek) || (!cbr && data?.base_code !== 'USD') || !Number.isFinite(Date.parse(date))) {
+      throw Error('Нет полной пары USD/RUB и USD/SEK');
+    }
+    return { usdRub, usdSek, rateSource: cbr ? 'cbr' : 'exchange', rateDate: new Date(date).toISOString() };
+  }
+
+  function readPackage(id, s = {}, pricing) {
+    if (id === 'dreamina-plus') return { price:100, currency:'RUB', units:10500, preset:'plus' };
+    const defaults = packages[id];
+    if (!defaults || !Object.hasOwn(packages, id)) {
+      const provider = pricing?.providers?.[id];
+      if (!provider?.custom) throw Error('Неизвестный провайдер');
+      const p = provider.package;
+      return { price: positive(p?.price, provider.unitPriceRub), currency: currencyOf(p?.currency,'RUB'),
+        units:positive(p?.units,1), preset:'custom' };
+    }
+    const k = packageKeys(id);
+    const native = positive(s[k.price]) && currencyOf(s[k.currency]);
+    const legacy = !native && positive(s[k.legacy]);
+    if (!native && !legacy) return {...defaults};
+    const price = native ? Number(s[k.price]) : Number(s[k.legacy]);
+    const currency = native ? s[k.currency] : (id === 'syntex' ? 'RUB' : 'USD');
+    const units = positive(s[k.units], defaults.units);
+    if (id === 'dreamina' && currency === 'USD') {
+      // The corrected 4.8 export stored the exact USD equivalent of 169 SEK.
+      if ((price === 11 && units === 3885) ||
+          (!native && units === 1575 && Math.abs(price - 169 / DEFAULT_FX.usdSek) < 0.000001)) return {...SWEDEN};
+    }
+    return { price, currency, units, preset: s[k.preset] || 'custom' };
+  }
+
+  function packageCost(pack, settings) {
+    const fx = rates(settings);
+    const {price, currency, units} = pack;
+    if (!positive(price) || !positive(units) || !currencyOf(currency)) throw Error('Проверьте цену, валюту и объём пакета');
+    const packageUsd = currency === 'SEK' ? price / fx.usdSek : currency === 'RUB' ? price / fx.usdRub : price;
+    const packageRub = currency === 'RUB' ? price : packageUsd * fx.effectiveUsdRub;
+    const unitRub = packageRub / units;
+    if (![packageUsd,packageRub,unitRub].every(n => Number.isFinite(n) && n > 0)) throw Error('Недопустимая стоимость пакета');
+    return { ...fx, packageUsd, packageRub, unitRub, markupApplied: currency !== 'RUB' && fx.markupValue > 0 };
+  }
+
+  function writePackage(s, id, pack) {
+    const k = packageKeys(id);
+    const cost = packageCost(pack, s);
+    s[k.price] = pack.price;
+    s[k.currency] = pack.currency;
+    s[k.units] = pack.units;
+    s[k.preset] = pack.preset;
+    // Compatibility values for old readers only. Never use as input for a native package.
+    s[k.legacy] = id === 'syntex' ? cost.packageRub : cost.packageUsd;
+  }
+
+  function normalizeFinance(value = {}) {
+    const out = {...DEFAULT_FX, ...value, ...rates(value), financeVersion:1};
+    delete out.effectiveUsdRub;
+    out.manualRate = value.manualRate === true;
+    if (!value.rateSource && positive(value.usdRub)) {
+      out.rateSource = 'legacy';
+      out.rateDate = '';
+    }
+    for (const id of Object.keys(packages)) writePackage(out, id, readPackage(id, value));
+    return out;
+  }
+
   function unitPriceRub(providerId, settings, pricing) {
-    const provider = pricing.providers[providerId];
-    if (!provider) throw new Error('Неизвестный провайдер');
+    if (!pricing?.providers?.[providerId]) throw Error('Неизвестный провайдер');
+    return packageCost(readPackage(providerId, settings, pricing), settings).unitRub;
+  }
 
-    if (providerId === 'kling') {
-      const usd = safeNumber(settings.klingPackageUsd, provider.package.price);
-      const units = Math.max(1, safeNumber(settings.klingPackageCredits, provider.package.units));
-      return (usd / units) * safeNumber(settings.usdRub, 75.05);
+  function financeSnapshot(item, settings, pack, packageName, at, operation = 'record') {
+    const cost = packageCost(pack, settings);
+    const rub = item.units * cost.unitRub;
+    if (!Number.isFinite(rub) || rub < 0) throw Error('Недопустимая сумма записи');
+    return {
+      version:1, operation, recordedAt:at, provider:item.provider,
+      modelId:item.modelId, modelName:item.modelName || item.name || item.modelId,
+      variantId:item.variantId, variantLabel:item.variantLabel || item.variant || item.variantId,
+      duration:item.duration, ...(item.inputs?.length ? {inputs:[...item.inputs]} : {}), units:item.units, packageName, packagePreset:pack.preset,
+      packageCurrency:pack.currency, packagePrice:pack.price, packageCredits:pack.units,
+      ...cost, rateSource:settings.rateSource, rateDate:settings.rateDate, rateUpdatedAt:settings.rateUpdatedAt, rub
+    };
+  }
+
+  function repeatSnapshot(source, at) {
+    // Older rows lack some fields. Never claim today's subscription was used for them.
+    const financial = source.finance || {
+      version:1, provider:source.provider, modelId:source.modelId, modelName:source.modelName,
+      variantId:source.variantId, variantLabel:source.variantLabel, duration:source.duration,
+      units:source.units, rub:source.rub, unitRub:source.unitRub ?? (source.units ? source.rub/source.units : null),
+      usdRub:source.usdRub ?? null, usdSek:null, packageName:'Архивная запись',
+      packagePrice:null, packageCurrency:null, packageCredits:null, markupMode:null, markupValue:null,
+      effectiveUsdRub:null, legacy:true
+    };
+    return {...financial, operation:'repeat', repeatedFrom:source.id, recordedAt:at};
+  }
+
+  function repriceProject(project, provider, pack, packageName, settings, scope, at) {
+    if (!['both','estimate','actual'].includes(scope) || project.deletedAt || provider === 'dreamina-plus') {
+      throw Error('Пересчёт недоступен');
     }
-
-    if (providerId === 'syntex') {
-      const rub = safeNumber(settings.syntexPackageRub, provider.package.price);
-      const units = Math.max(1, safeNumber(settings.syntexPackageTokens, provider.package.units));
-      return rub / units;
+    const before = calculateProject(project.items, project.meta, project.actualItems);
+    let count = 0, skipped = 0;
+    const updated = {...project};
+    for (const key of ['items','actualItems']) {
+      if ((scope === 'actual' && key === 'items') || (scope === 'estimate' && key === 'actualItems')) continue;
+      updated[key] = project[key].map(item => {
+        if (item.provider !== provider) return item;
+        if (!(item.units > 0) || item.calcError || !Number.isFinite(item.rub)) { skipped++; return item; }
+        const finance = financeSnapshot(item, settings, pack, packageName, at, 'reprice');
+        if (item.rub === finance.rub) return item;
+        count++;
+        const previous = { rub:item.rub, unitRub:item.unitRub, usdRub:item.usdRub, finance:item.finance, replacedAt:at };
+        return { ...item, rub:finance.rub, unitRub:finance.unitRub, usdRub:finance.usdRub, finance,
+          costHistory:[...(item.costHistory || []), previous] };
+      });
     }
-
-    if (providerId === 'dreamina') {
-      const usd = safeNumber(settings.dreaminaPackageUsd, provider.package.price);
-      const units = Math.max(1, safeNumber(settings.dreaminaPackageTokens, provider.package.units));
-      return (usd / units) * safeNumber(settings.usdRub, 75.05);
-    }
-
-    if (providerId === 'dreamina-plus') {
-      return safeNumber(provider.package.price, 100) / Math.max(1, safeNumber(provider.package.units, 10500));
-    }
-
-    if (provider.custom) {
-      const direct = safeNumber(provider.unitPriceRub, 0);
-      if (direct > 0) return direct;
-      return safeNumber(provider.package?.price, 0) / Math.max(1, safeNumber(provider.package?.units, 1));
-    }
-
-    throw new Error('Не поддерживается цена единицы провайдера');
+    const after = calculateProject(updated.items, project.meta, updated.actualItems);
+    return {project:updated, count, skipped, before, after};
   }
 
   function billableUnits(billing, duration, manualUnits) {
@@ -84,7 +204,7 @@
     }
   }
 
-  function calculateSelection(pricing, settings, modelId, variantId, duration, manualUnits) {
+  function calculateSelection(pricing, settings, modelId, variantId, duration, manualUnits, inputLengths) {
     const model = pricing.models.find(m => m.id === modelId);
     if (!model) throw new Error('Модель не найдена');
     const selected = model.variants.find(v => v.id === variantId);
@@ -111,7 +231,7 @@
         pricingMode: 'manual_duration_override'
       };
     }
-    if ((variant.billing.type === 'manual_required' || variant.billing.cli || variant.billing.localQuote) && manualTokensPerSecond > 0) {
+    if ((variant.catalog || variant.billing.type === 'manual_required' || variant.billing.cli || variant.billing.localQuote) && manualTokensPerSecond > 0) {
       const units = manualTokensPerSecond * normalizedDuration;
       const unitRub = unitPriceRub(model.provider, settings, pricing);
       const rub = units * unitRub;
@@ -130,7 +250,16 @@
     }
     const quote = variant.billing.cli ? variant.billing : variant.billing.localQuote;
     let units, quoteNote = '', quoteStatus = '';
-    if (quote && quote.type !== 'manual_required') {
+    if (variant.catalog) {
+      const c = variant.catalog;
+      units = billableUnits(variant.billing, normalizedDuration, manualUnits);
+      const measured = c.samples[normalizedDuration];
+      const refs = inputLengths || (variant.inputSeconds ? [variant.inputSeconds] : []);
+      const exact = Boolean(measured && measured.join('+') === refs.join('+'));
+      quoteStatus = exact ? 'exact' : 'estimate';
+      quoteNote = (exact ? 'Оценка ' : 'По формуле · ') + (model.provider === 'kling' ? 'Kling' : 'Dreamina · 16:9') +
+        ' · 18.12.2026' + (c.promo ? ' · акция' : '') + (c.id==='30v' ? ' · ставка в руководстве отличается' : '');
+    } else if (quote && quote.type !== 'manual_required') {
       const exact = quote.confirmedDurations.includes(normalizedDuration);
       const failed = quote.failedDurations.includes(normalizedDuration);
       if (!Number.isInteger(normalizedDuration) || normalizedDuration < quote.durationRange.min || normalizedDuration > quote.durationRange.max) {
@@ -158,7 +287,7 @@
     } else units = billableUnits(variant.billing, duration, manualUnits);
     const unitRub = unitPriceRub(model.provider, settings, pricing);
     const rub = units * unitRub;
-    const usd = ['kling', 'dreamina'].includes(model.provider) ? rub / safeNumber(settings.usdRub, 75.05) : null;
+    const usd = readPackage(model.provider, settings, pricing).currency === 'RUB' ? null : rub / rates(settings).effectiveUsdRub;
     const calculationNote = variant.billing.estimatedDurations?.includes(normalizedDuration)
       ? (variant.billing.estimatedNote || 'Предварительная цена: точный тариф для 3–4 секунд пока не указан.')
       : Array.isArray(variant.billing.confirmedDurations) && !variant.billing.confirmedDurations.includes(normalizedDuration)
@@ -267,5 +396,5 @@
     return { rub, units, compared, missing, total: source.length };
   }
 
-  window.AIVideoCalculator = { safeNumber, unitPriceRub, billableUnits, calculateSelection, calculateProject, aggregateComparisons };
+  window.AIVideoCalculator = { DEFAULT_FX, rates, marketPair, packageKeys, readPackage, writePackage, normalizeFinance, packageCost, financeSnapshot, repeatSnapshot, repriceProject, safeNumber, unitPriceRub, billableUnits, calculateSelection, calculateProject, aggregateComparisons };
 })();

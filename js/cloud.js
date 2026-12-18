@@ -92,9 +92,12 @@
     return { settings: data.payload.settings || {}, createdAt: data.created_at || null, updatedAt: data.updated_at || null };
   }
 
-  async function saveSettings(settings, updatedAt = new Date().toISOString()) {
+  async function saveSettings(settings, updatedAt = new Date().toISOString(), expectedUpdatedAt) {
     const current = requireSession();
     const existing = await loadSettings();
+    if (expectedUpdatedAt !== undefined && (existing?.updatedAt || null) !== expectedUpdatedAt) {
+      return { ...existing, conflict:true };
+    }
     const row = {
       id: SETTINGS_ID,
       user_id: current.user.id,
@@ -103,7 +106,15 @@
       created_at: existing?.createdAt || updatedAt,
       updated_at: updatedAt
     };
-    const { error } = await client.from('projects').upsert(row, { onConflict: 'id' });
+    if (existing) {
+      const { data, error } = await client.from('projects').update(row).eq('id', SETTINGS_ID)
+        .eq('updated_at', existing.updatedAt).select('id');
+      if (error) throw error;
+      if (!data?.length) return { ...await loadSettings(), conflict:true };
+      return { settings:row.payload.settings, updatedAt };
+    }
+    const { error } = await client.from('projects').insert(row);
+    if (error?.code === '23505') return { ...await loadSettings(), conflict:true };
     if (error) throw error;
     return { settings: row.payload.settings, updatedAt };
   }
@@ -121,7 +132,7 @@
       const staleActiveCopy = remote.status === 'completed'
         && project.status !== 'completed'
         && localReopenedAt <= remoteCompletedAt;
-      if (staleActiveCopy || remoteTime > localTime) return remote;
+      if (staleActiveCopy || remoteTime >= localTime) return remote;
     }
     const row = {
       id: project.id,
@@ -142,7 +153,7 @@
     if (remote && !project.deletedAt) {
       // Atomic predicate closes the gap between reading and writing a deletion.
       const { data, error } = await client.from('projects').update(row).eq('id', project.id)
-        .is('payload->>deletedAt', null).select('id,name,payload,created_at,updated_at');
+        .eq('updated_at', remote.updatedAt).is('payload->>deletedAt', null).select('id,name,payload,created_at,updated_at');
       if (error) throw error;
       if (!data?.length) return (await loadProjects()).find(item => item.id === project.id) || project;
       return fromRow(data[0]);
@@ -171,7 +182,7 @@
       const remote = remoteById.get(local.id);
       if (remote?.deletedAt) {
         merged.push(remote);
-      } else if (local.deletedAt || !remote || new Date(local.updatedAt) >= new Date(remote.updatedAt)) {
+      } else if (local.deletedAt || !remote || new Date(local.updatedAt) > new Date(remote.updatedAt)) {
         merged.push(await saveProject(local));
       } else {
         merged.push(remote);

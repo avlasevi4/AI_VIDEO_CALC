@@ -2,6 +2,11 @@
   'use strict';
 
   const STORAGE_KEY = 'ai-video-calc-v2-settings';
+  const calc = window.AIVideoCalculator;
+  const packageProviders = ['kling','syntex','dreamina'];
+  const dirtyForms = new Set();
+  let rateRequest = 0;
+  let tariffQueue = Promise.resolve();
   const BUILTIN_PROVIDER_IDS = ['kling', 'syntex', 'dreamina', 'dreamina-plus'];
   const PRIVATE_PROVIDER_ID = 'dreamina-plus';
   const KLING_PACKAGE_PRESETS = {
@@ -31,11 +36,12 @@
     'ultra-elite-yearly': { price: 122292, units: 36000 }
   };
   const DREAMINA_PACKAGE_PRESETS = {
-    'basic-monthly': { usd: 15, tokens: 1575 },
-    'standard-monthly': { usd: 36, tokens: 3885 },
-    'advanced-monthly': { usd: 79, tokens: 8645 }
+    'individual-se': { price:169, units:1575, currency:'SEK' },
+    'basic-monthly': { price:15, units:1575 },
+    'standard-monthly': { price:36, units:3885 },
+    'advanced-monthly': { price:79, units:8645 }
   };
-  const PACKAGE_CATALOG_VERSION = '2026-09-19-official';
+  const PACKAGE_CATALOG_VERSION = '2026-12-18-native';
   let pricing = null;
   let basePricing = null;
   let pricingSource = '—';
@@ -62,16 +68,7 @@
   let settings = {
     displayCurrency: 'RUB',
     showDreaminaPlus: true,
-    usdRub: 75.05,
-    klingPackageUsd: 8.8,
-    klingPackageCredits: 660,
-    klingPackagePreset: 'standard-monthly',
-    syntexPackageRub: 1690,
-    syntexPackageTokens: 680,
-    syntexPackagePreset: 'pro-monthly',
-    dreaminaPackageUsd: 15,
-    dreaminaPackageTokens: 1575,
-    dreaminaPackagePreset: 'basic-monthly',
+    ...calc.normalizeFinance(),
     dreaminaPackageCatalogVersion: PACKAGE_CATALOG_VERSION,
     packageCatalogVersion: PACKAGE_CATALOG_VERSION,
     syntexManualUnits: {},
@@ -128,15 +125,14 @@
           };
         }
       }
-      settings = { ...settings, ...oldSettings };
-      Object.assign(settings, window.AIVideoPreferences.normalize(settings));
-      normalizePackageSettings();
+      mergeTariffSettings(oldSettings);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
       if (!settings.syntexManualUnits || typeof settings.syntexManualUnits !== 'object') settings.syntexManualUnits = {};
       if (!settings.manualTokenTariffs || typeof settings.manualTokenTariffs !== 'object') settings.manualTokenTariffs = {};
       if (!Array.isArray(settings.customTariffs)) settings.customTariffs = [];
       // Сохраняем значения, введённые в предыдущем формате (₽/сек), в эквиваленте токенов.
       if (settings.manualRubTariffs && typeof settings.manualRubTariffs === 'object') {
-        const tokenRub = Number(settings.syntexPackageRub) / Math.max(1, Number(settings.syntexPackageTokens));
+        const tokenRub = calc.packageCost(calc.readPackage('syntex',settings), settings).unitRub;
         Object.entries(settings.manualRubTariffs).forEach(([key, value]) => {
           if (settings.manualTokenTariffs[key] || !(tokenRub > 0)) return;
           const rubPerSecond = Number(typeof value === 'object' ? value.pricePerSecond : value);
@@ -159,7 +155,7 @@
     window.AIVideoProjectStore.setScope('guest');
     const library = window.AIVideoProjectStore.load(defaultProjectMeta());
     projects = library.projects;
-    activeProjectId = library.activeProjectId;
+    activeProjectId = '';
     loadActiveProjectState();
 
     projectItems = projectItems.map(item => ({
@@ -193,6 +189,10 @@
     if ('retryGenerations' in settings) delete settings.retryGenerations;
   }
 
+  function saveDeviceSettings() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  }
+
   function saveLocal({ touchProject = true, syncProject = true } = {}) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
@@ -203,12 +203,16 @@
       }
       window.AIVideoProjectStore.save(projects, activeProjectId);
       if (syncProject) scheduleActiveProjectSync();
-    } catch (_) {}
+    } catch (e) {
+      if (studio) alert('Не удалось сохранить данные на устройстве. Не закрывайте страницу. Экспортируйте копию через «Тарифы → Данные».');
+    }
   }
 
   function sharedTariffs() {
     return {
-      usdRub: settings.usdRub,
+      ...Object.fromEntries(Object.keys(calc.DEFAULT_FX).map(key => [key, settings[key]])),
+      financeVersion: 1,
+      ...Object.fromEntries(packageProviders.flatMap(id=>['Price','Currency'].map(suffix=>{const key=id+'Package'+suffix;return [key,settings[key]]}))),
       klingPackageUsd: settings.klingPackageUsd,
       klingPackageCredits: settings.klingPackageCredits,
       klingPackagePreset: settings.klingPackagePreset,
@@ -228,6 +232,7 @@
   }
 
   function saveTariffSettings() {
+    normalizePackageSettings();
     settings.sharedTariffsUpdatedAt = new Date().toISOString();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     if (!cloudSession) return;
@@ -236,34 +241,56 @@
   }
 
   function applySharedTariffs(value, updatedAt) {
-    const allowed = sharedTariffs();
-    Object.keys(allowed).forEach(key => {
-      if (value && Object.prototype.hasOwnProperty.call(value, key)) settings[key] = value[key];
-    });
-    normalizePackageSettings();
-    Object.assign(settings, window.AIVideoPreferences.normalize(settings));
-    if (!Array.isArray(settings.customTariffs)) settings.customTariffs = [];
+    mergeTariffSettings(value || {}, true);
     settings.sharedTariffsUpdatedAt = updatedAt || settings.sharedTariffsUpdatedAt || '';
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     if (basePricing) rebuildPricingWithCustomServices();
   }
 
-  function presetForValues(presets, price, units) {
-    return Object.entries(presets).find(([, preset]) => Math.abs(Number(price) - preset.price) < 0.001 && Number(units) === preset.units)?.[0] || 'custom';
-  }
-
-  function normalizePackageSettings() {
-    const normalizePreset = (current, presets, price, units) => {
-      if (current === 'custom') return 'custom';
-      const matching = presetForValues(presets, price, units);
-      return matching === current ? current : matching;
-    };
-    settings.klingPackagePreset = normalizePreset(settings.klingPackagePreset, KLING_PACKAGE_PRESETS, settings.klingPackageUsd, settings.klingPackageCredits);
-    settings.syntexPackagePreset = normalizePreset(settings.syntexPackagePreset, SYNTEX_PACKAGE_PRESETS, settings.syntexPackageRub, settings.syntexPackageTokens);
-    const dreaminaPresets = Object.fromEntries(Object.entries(DREAMINA_PACKAGE_PRESETS).map(([id, preset]) => [id, { price: preset.usd, units: preset.tokens }]));
-    settings.dreaminaPackagePreset = normalizePreset(settings.dreaminaPackagePreset, dreaminaPresets, settings.dreaminaPackageUsd, settings.dreaminaPackageTokens);
+  function normalizePackageSettings(incoming = settings) {
+    // Migrate the incoming record on its own. Old backups have no native currency fields.
+    const normalized = calc.normalizeFinance(incoming);
+    for (const id of packageProviders) {
+      const keys = calc.packageKeys(id);
+      if (incoming !== settings && ![keys.legacy,keys.price,keys.units].some(k => k in incoming)) continue;
+      const pack = calc.readPackage(id, normalized);
+      const presets = packageUi(id).presets;
+      const matches = p => p && p.price === pack.price && p.units === pack.units && presetCurrency(id,p) === pack.currency;
+      if (pack.preset !== 'custom' && !matches(presets[pack.preset])) {
+        pack.preset = Object.keys(presets).find(k => matches(presets[k])) || 'custom';
+      }
+      calc.writePackage(settings,id,pack);
+    }
+    settings.financeVersion = 1;
     settings.dreaminaPackageCatalogVersion = PACKAGE_CATALOG_VERSION;
     settings.packageCatalogVersion = PACKAGE_CATALOG_VERSION;
+  }
+
+  function mergeTariffSettings(incoming, fromCloud = false) {
+    const old = settings;
+    const allowed = Object.keys(sharedTariffs());
+    const patch = fromCloud ? Object.fromEntries(allowed.filter(k => Object.hasOwn(incoming,k)).map(k => [k,incoming[k]])) : incoming;
+    settings = {...old, ...patch};
+    // An old client can upload a rounded equivalent. Keep native fields if already migrated.
+    const legacy = !incoming.financeVersion;
+    if (legacy && fromCloud && old.financeSynced) {
+      for (const k of [...Object.keys(calc.DEFAULT_FX),...packageProviders.flatMap(id=>Object.values(calc.packageKeys(id)))]) settings[k]=old[k];
+    } else {
+      const keepLocalQuote = fromCloud && !incoming.manualRate && !old.manualRate &&
+        Date.parse(old.rateUpdatedAt || '') > (Date.parse(incoming.rateUpdatedAt || '') || 0);
+      if (keepLocalQuote) {
+        for (const k of ['usdRub','usdSek','rateDate','rateSource','rateUpdatedAt']) settings[k]=old[k];
+      } else if (legacy && incoming.usdRub) {
+        Object.assign(settings, {usdRub:incoming.usdRub,usdSek:calc.DEFAULT_FX.usdSek,manualRate:false,
+          rateDate:'',rateUpdatedAt:'',rateSource:'legacy'});
+      }
+      normalizePackageSettings(incoming);
+    }
+    Object.assign(settings,window.AIVideoPreferences.normalize(settings));
+    normalizePackageSettings();
+    if (!Array.isArray(settings.customTariffs)) settings.customTariffs = [];
+    if (!settings.manualTokenTariffs || typeof settings.manualTokenTariffs !== 'object') settings.manualTokenTariffs = {};
+    if (!settings.syntexManualUnits || typeof settings.syntexManualUnits !== 'object') settings.syntexManualUnits = {};
   }
 
   function makeCustomId(prefix) {
@@ -276,7 +303,7 @@
     const rows = Array.isArray(settings.customTariffs) ? settings.customTariffs : [];
     const groups = new Map();
     rows.forEach(row => {
-      if (!row?.providerId || !row?.modelId || !row?.variantId) return;
+      if (!row?.providerId || !row?.modelId || !row?.variantId || Object.hasOwn(pricing.providers,row.providerId) || ['__proto__','constructor','prototype'].includes(row.providerId)) return;
       if (!groups.has(row.providerId)) groups.set(row.providerId, []);
       groups.get(row.providerId).push(row);
     });
@@ -290,7 +317,7 @@
         custom: true,
         appearance: first.appearance || 'custom',
         unitPriceRub: tokenRub,
-        package: { price: tokenRub, currency: 'RUB', units: 1 },
+        package: { price: first.tokenPrice || tokenRub, currency: first.tokenCurrency || 'RUB', units: 1 },
         status: 'manual',
         sourceNote: 'Пользовательский сервис и тариф.'
       };
@@ -329,22 +356,38 @@
 
     if (!availableProviderIds().includes(currentProvider)) currentProvider = 'kling';
     renderCustomProviderTabs();
+    studio?.catalog();
   }
 
-  async function synchronizeCloudTariffs() {
-    if (!cloudSession) return;
+  function synchronizeCloudTariffs() {
+    const epoch = projectLibraryEpoch;
+    tariffQueue = tariffQueue.then(() => syncTariffsNow(epoch));
+    return tariffQueue;
+  }
+
+  async function syncTariffsNow(epoch) {
+    if (!cloudSession || epoch !== projectLibraryEpoch) return;
     try {
       const pricingBefore = JSON.stringify({ ...sharedTariffs(), showDreaminaPlus: undefined });
       const remote = await window.AIVideoCloud.loadSettings();
-      const localTime = new Date(settings.sharedTariffsUpdatedAt || 0).getTime() || 0;
-      const remoteTime = new Date(remote?.updatedAt || 0).getTime() || 0;
-      if (!remote || localTime > remoteTime) {
-        const saved = await window.AIVideoCloud.saveSettings(sharedTariffs(), settings.sharedTariffsUpdatedAt || new Date().toISOString());
-        settings.sharedTariffsUpdatedAt = saved.updatedAt;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-      } else if (remoteTime > localTime) {
+      if (!cloudSession || epoch !== projectLibraryEpoch) return;
+      const localTime = Date.parse(settings.sharedTariffsUpdatedAt) || 0;
+      const remoteTime = Date.parse(remote?.updatedAt) || 0;
+      const upgrading = remote && !remote.settings.financeVersion;
+      if (remote && (remoteTime > localTime || (remoteTime === localTime && upgrading))) {
         applySharedTariffs(remote.settings, remote.updatedAt);
       }
+      if (!remote || localTime > remoteTime || upgrading) {
+        const revision = settings.sharedTariffsUpdatedAt;
+        const stamp = upgrading ? new Date(Math.max(Date.now(),remoteTime+1,localTime+1)).toISOString() : revision || new Date().toISOString();
+        const saved = await window.AIVideoCloud.saveSettings(sharedTariffs(), stamp, remote?.updatedAt || null);
+        if (!cloudSession || epoch !== projectLibraryEpoch || settings.sharedTariffsUpdatedAt !== revision) return;
+        if (saved.conflict) applySharedTariffs(saved.settings, saved.updatedAt);
+        else settings.sharedTariffsUpdatedAt = saved.updatedAt;
+      }
+      settings.financeSynced = true;
+      finishSaveStatus('Настройки сохранены в облаке.');
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
       hydrateSettings();
       refreshProviderAccess();
       renderHeadlineRate();
@@ -352,12 +395,12 @@
       renderTariffReference();
       renderManualUnits();
       renderResult();
-      if (pricingBefore !== JSON.stringify({ ...sharedTariffs(), showDreaminaPlus: undefined })) renderProject();
-      else refreshDisplayAmounts();
+      if (pricingBefore !== JSON.stringify({ ...sharedTariffs(), showDreaminaPlus: undefined })) renderUnitPrices();
+      refreshDisplayAmounts();
       $('ownerPreferencesStatus').textContent = 'Настройки синхронизированы.';
       if ($('manualTariffMessage')) $('manualTariffMessage').textContent = 'Тарифы синхронизированы с вашим облаком и доступны на других устройствах.';
     } catch (_) {
-      // The local tariff set stays usable until the next successful sync.
+      finishSaveStatus('Сохранено локально. Облако пока недоступно.');
       $('ownerPreferencesStatus').textContent = 'Сохранено на этом устройстве. Синхронизация повторится при подключении.';
     }
   }
@@ -384,6 +427,7 @@
     renderResult();
     renderUnitPrices();
     renderProjectHistory();
+    studio?.catalog();
     if (!activeProject()) return;
     document.querySelectorAll('#projectList .project-editor').forEach(row => {
       const item = projectItems.find(item => item.id === row.dataset.id);
@@ -430,12 +474,6 @@
       return;
     }
     projectItems = JSON.parse(JSON.stringify(project.items || []));
-    // Reopening an existing estimate must not silently apply a new private quote.
-    for (const item of projectItems) {
-      if (item.provider === 'dreamina' && Number.isFinite(item.rub) && item.units > 0 && !item.dreaminaSnapshot) {
-        item.dreaminaSnapshot = [item.modelId,item.variantId,item.duration].join('::');
-      }
-    }
     actualItems = JSON.parse(JSON.stringify(project.actualItems || []));
     projectMeta = { ...defaultProjectMeta(), ...(project.meta || {}) };
     projectMeta.showWorkPrice = Boolean(projectMeta.showWorkPrice);
@@ -450,11 +488,45 @@
     if (touch) project.updatedAt = new Date().toISOString();
   }
 
+  let studio;
+  const offerOpen = () => Date.now() < Date.parse('2026-12-22T08:00:00Z');
+  function bindStudio() {
+    studio = window.AIVideoWorkspace?.({
+      esc, offerOpen, money:fmtMoney, num:fmtNum, calc, unitMoney:fmtUnitMoney,
+      data:()=>pricing, settings:()=>settings, projects:()=>projects.filter(p=>!p.deletedAt),
+      providers:visibleProviderIds, project:activeProject, records:()=>actualItems, lines:()=>projectItems,
+      epoch:()=>projectLibraryEpoch, view:setView, create:createNewProject, open:openSavedProject,
+      calculate, equivalent:syntexEquivalent, durations:tariffDurationsForVariant,
+      selection:side=>side==='calc'
+        ? {model:currentModel(),variant:currentVariant(), duration:currentDuration()}
+        : {model:actualModelForDraft(),variant:actualVariantForDraft(),duration:actualDraft.duration},
+      choose(model,v,d) {
+        settings.lastCalculatorSelectionByProvider[model.provider]={modelId:model.id,variantId:v.id,duration:d,inputs:studio.inputs('calc',v)};
+        setProvider(model.provider);rememberCalculatorSelection();saveDeviceSettings();
+      },
+      draft(item) {
+        actualDraft={provider:item.provider,modelId:item.modelId,variantId:item.variantId,
+          duration:item.duration,manualUnits:item.manualUnits || ''};
+        renderActualDraft();
+      },
+      commitRecords(){saveLocal();renderActualList();renderTotals();}
+    });
+  }
+
+  function freshVariant(model,id) {
+    if (!model) return;
+    const v=model?.variants.find(x=>x.id===id);
+    if(v?.catalog?.promo && !offerOpen())return model.variants.find(x=>x.id===v.id.replace(/-offer$/,'')) || model.variants[0];
+    if(!v?.archive || settings.manualTokenTariffs?.[model.id+'::'+id]) return v || model?.variants[0];
+    return model.variants.find(x=>x.id===v.replacement)||model.variants[0];
+  }
+
   async function init() {
     loadLocal();
     releaseOrientationLock();
     actualDraft.provider = settings.lastActualProvider || 'kling';
     bind();
+    bindStudio();
     setView(viewFromLocation(), false);
     hydrateSettings();
     renderHeadlineRate();
@@ -476,6 +548,7 @@
 
     // При открытии пытаемся освежить курс. Если сеть недоступна, остаётся последнее сохранённое значение.
     refreshRate(true);
+    setInterval(() => { if (!document.hidden) refreshRate(true); }, 60 * 60 * 1000);
   }
 
   function releaseOrientationLock() {
@@ -501,18 +574,19 @@
     return 'calculator';
   }
 
-  function setView(view, updateHash = true) {
+  function setView(view, updateHash = true, keepSelection = false) {
     const allowed = ['calculator', 'projects', 'tariffs'];
     const next = allowed.includes(view) ? view : 'calculator';
     // The library opens as a dashboard. A workspace remains open only after the
     // user explicitly selects a project in this visit to the Projects section.
-    if (next === 'projects' && activeProject()) {
+    if (next === 'projects' && activeProject() && !keepSelection) {
       syncActiveProjectState(false);
       activeProjectId = '';
       projectItems = [];
       actualItems = [];
       projectMeta = defaultProjectMeta();
       window.AIVideoProjectStore.save(projects, activeProjectId);
+      renderProject();
     }
     document.querySelectorAll('.view-panel').forEach(panel => panel.classList.toggle('hidden', panel.dataset.view !== next));
     document.querySelectorAll('.app-tab').forEach(button => {
@@ -522,6 +596,7 @@
       else button.removeAttribute('aria-current');
     });
     document.querySelector('.app')?.setAttribute('data-active-view', next);
+    studio?.navigate(next);
     if (updateHash) {
       const nextHash = next === 'calculator' ? '' : '#' + next;
       if (location.hash !== nextHash) history.replaceState(null, '', location.pathname + location.search + nextHash);
@@ -536,6 +611,7 @@
     window.addEventListener('online', async () => {
       await synchronizeCloudProjects();
       await synchronizeCloudTariffs();
+      refreshRate(true);
       renderProject();
     });
     document.querySelectorAll('.provider-tab').forEach(btn => btn.addEventListener('click', () => setProvider(btn.dataset.provider)));
@@ -544,11 +620,11 @@
       settings.lastCalculatorModelByProvider[currentProvider] = $('modelSelect').value;
       renderVariants(); renderDuration(retainedDuration); renderManualUnits(); renderResult();
       rememberCalculatorSelection();
-      saveLocal();
+      saveDeviceSettings();
     });
     $('variantSelect').addEventListener('change', () => {
       const retainedDuration = currentDuration();
-      renderDuration(retainedDuration); renderManualUnits(); renderResult(); rememberCalculatorSelection(); saveLocal();
+      renderDuration(retainedDuration); renderManualUnits(); renderResult(); rememberCalculatorSelection(); saveDeviceSettings();
     });
     for (const [prefix, id] of [['calc','variantSelect'],['actual','actualVariant']]) {
       $(prefix+'Ref').addEventListener('change', event => {
@@ -558,10 +634,11 @@
     }
     $('calculatorDiscount').addEventListener('change', event => {
       $('variantSelect').value = flashDiscountVariant(currentVariant().id, event.target.checked);
-      renderResult(); rememberCalculatorSelection(); saveLocal();
+      renderResult(); rememberCalculatorSelection(); saveDeviceSettings();
     });
-    $('durationRange').addEventListener('input', () => { $('durationNumber').value = $('durationRange').value; renderManualUnits(); renderResult(); rememberCalculatorSelection(); saveLocal(); });
-    $('durationNumber').addEventListener('input', () => { $('durationRange').value = $('durationNumber').value; renderManualUnits(); renderResult(); rememberCalculatorSelection(); saveLocal(); });
+    $('durationRange').addEventListener('input', () => { $('durationNumber').value = $('durationRange').value; renderManualUnits(); renderResult(); rememberCalculatorSelection(); saveDeviceSettings(); });
+    $('durationNumber').addEventListener('input', () => { $('durationRange').value = $('durationNumber').value; renderManualUnits(); renderResult(); rememberCalculatorSelection(); saveDeviceSettings(); });
+    $('durationNumber').addEventListener('change',()=>{ $('durationNumber').value=$('durationRange').value; });
     $('manualUnits').addEventListener('input', () => { setStoredManualUnits($('manualUnits').value); renderResult(); });
     $('compareCalculatorSyntex').addEventListener('click', () => toggleSyntexComparison(
       $('compareCalculatorSyntex'),
@@ -645,7 +722,7 @@
       renderActualDraft();
       settings.lastActualSelectionByProvider ||= {};
       settings.lastActualSelectionByProvider[actualDraft.provider] = {modelId: actualDraft.modelId, variantId: actualDraft.variantId, duration: actualDraft.duration};
-      saveLocal();
+      saveDeviceSettings();
     });
     $('actualDurationRange').addEventListener('input', () => {
       actualDraft.duration = durationFromSlider($('actualDurationRange'));
@@ -665,23 +742,13 @@
         settings.lastActualProvider = actualDraft.provider;
         settings.lastActualSelectionByProvider ||= {};
         settings.lastActualSelectionByProvider[actualDraft.provider] = {
-          modelId: actualDraft.modelId, variantId: actualDraft.variantId, duration: actualDraft.duration
+          modelId: actualDraft.modelId, variantId: actualDraft.variantId, duration: actualDraft.duration, inputs:studio?.inputs('actual',actualVariantForDraft())||[]
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
       });
     });
 
-    $('usdRub').addEventListener('input', () => setPackageSaveStatus('currency', 'Изменение ещё не сохранено.', 'dirty'));
-    $('saveCurrencySettings').addEventListener('click', () => savePackageSettings('currency'));
-    ['kling', 'syntex', 'dreamina'].forEach(provider => {
-      const ui = packageUi(provider);
-      $(ui.presetId).addEventListener('change', () => selectPackagePreset(provider));
-      [ui.priceId, ui.unitsId].forEach(id => $(id).addEventListener('input', () => {
-        $(ui.presetId).value = 'custom';
-        setPackageSaveStatus(provider, 'Изменение ещё не сохранено.', 'dirty');
-      }));
-      $(ui.saveId).addEventListener('click', () => savePackageSettings(provider));
-    });
+    bindFinances();
 
     $('refreshPricing').addEventListener('click', refreshPricing);
     $('manualTariffProvider').addEventListener('change', () => renderManualTariffModels());
@@ -708,68 +775,191 @@
     $('resetData').addEventListener('click', resetData);
   }
 
-  function packageUi(provider) {
-    if (provider === 'kling') return { presetId: 'klingPackagePreset', priceId: 'klingPackageUsd', unitsId: 'klingPackageCredits', saveId: 'saveKlingSettings', statusId: 'klingSaveStatus', presets: KLING_PACKAGE_PRESETS, priceKey: 'klingPackageUsd', unitsKey: 'klingPackageCredits', presetKey: 'klingPackagePreset' };
-    if (provider === 'syntex') return { presetId: 'syntexPackagePreset', priceId: 'syntexPackageRub', unitsId: 'syntexPackageTokens', saveId: 'saveSyntexSettings', statusId: 'syntexSaveStatus', presets: SYNTEX_PACKAGE_PRESETS, priceKey: 'syntexPackageRub', unitsKey: 'syntexPackageTokens', presetKey: 'syntexPackagePreset' };
-    return { presetId: 'dreaminaPackagePreset', priceId: 'dreaminaPackageUsd', unitsId: 'dreaminaPackageTokens', saveId: 'saveDreaminaSettings', statusId: 'dreaminaSaveStatus', presets: DREAMINA_PACKAGE_PRESETS, priceKey: 'dreaminaPackageUsd', unitsKey: 'dreaminaPackageTokens', presetKey: 'dreaminaPackagePreset' };
+  function packageUi(id) {
+    const keys = calc.packageKeys(id);
+    return { presetId:keys.preset, priceId:keys.legacy, unitsId:keys.units, currencyId:keys.currency,
+      saveId:'save'+id[0].toUpperCase()+id.slice(1)+'Settings', statusId:id+'SaveStatus',
+      presets:{kling:KLING_PACKAGE_PRESETS,syntex:SYNTEX_PACKAGE_PRESETS,dreamina:DREAMINA_PACKAGE_PRESETS}[id] };
   }
 
-  function packagePresetValues(provider, preset) {
-    if (!preset) return null;
-    return provider === 'dreamina' ? { price: preset.usd, units: preset.tokens } : preset;
+  function presetCurrency(id,preset) {
+    return preset?.currency || (id==='syntex' ? 'RUB' : 'USD');
+  }
+
+  function packageName(id,pack) {
+    if (id === PRIVATE_PROVIDER_ID) return 'Dreamina Plus';
+    const name=pricing?.providers?.[id]?.name || id;
+    if (!packageProviders.includes(id)) return name+' · свой тариф';
+    if (id==='dreamina' && pack.preset==='individual-se') return 'Dreamina Individual Basic · Швеция';
+    const option=Array.from($(packageUi(id).presetId)?.options || []).find(o=>o.value===pack.preset);
+    const group=option?.parentElement?.label;
+    return name+' · '+(option?.textContent?.split(' · ')[0] || pack.preset)+(group?' · '+group:'');
+  }
+
+  function finishSaveStatus(message) {
+    for (const id of ['currency', ...packageProviders]) {
+      const node = $(id === 'currency' ? 'currencySaveStatus' : packageUi(id).statusId);
+      if (node?.textContent?.includes('Синхронизация с облаком')) node.textContent = message;
+    }
   }
 
   function setPackageSaveStatus(provider, message, state = '') {
-    const id = provider === 'currency' ? 'currencySaveStatus' : packageUi(provider).statusId;
-    const node = $(id);
+    const node = $(provider === 'currency' ? 'currencySaveStatus' : packageUi(provider).statusId);
     if (!node) return;
     node.textContent = message;
-    node.className = `tiny package-save-status${state ? ` is-${state}` : ''}`;
+    node.className = 'tiny package-save-status'+(state ? ' is-'+state : '');
+  }
+
+  const fixed = (n,d) => Number(n).toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d});
+  const asRub = n => fixed(n,2)+' ₽';
+  const markupLabel = fx => fx.markupMode==='none' ? 'Без надбавки' : '+'+fmtNum(fx.markupValue,8)+(fx.markupMode==='fixed'?' ₽/$':'%');
+  const rateSources = {exchange:'ExchangeRate-API', cbr:'ЦБ РФ через cbr-xml-daily', manual:'Введено вручную', legacy:'Сохранённый USD/RUB и резервный USD/SEK', reserve:'Резервная пара ExchangeRate-API'};
+  const dateTime = v => Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : 'нет даты';
+
+  function readFxFields() {
+    const markupMode = $('markupMode').value;
+    const markupValue = markupMode === 'none' ? 0 : $('markupValue').value === '' ? NaN : Number($('markupValue').value);
+    const usdRub = Number($('usdRub').value), usdSek = Number($('usdSek').value);
+    if (![usdRub,usdSek].every(n=>Number.isFinite(n) && n>0)) throw Error('Оба курса должны быть больше нуля.');
+    if (!Number.isFinite(markupValue) || markupValue<0) throw Error('Введите неотрицательную надбавку.');
+    return {usdRub,usdSek,markupMode,markupValue};
+  }
+
+  function renderFx() {
+    const mode = $('markupMode').value || settings.markupMode;
+    $('markupField').classList.toggle('hidden',mode==='none');
+    $('markupLabel').textContent=mode==='fixed'?'Надбавка к 1 USD, ₽':'Надбавка, %';
+    try {
+      const fx=calc.rates(dirtyForms.has('currency')?readFxFields():settings);
+      $('effectiveRate').textContent=fixed(fx.effectiveUsdRub,4)+' ₽';
+      $('markupSummary').textContent=markupLabel(fx)+(dirtyForms.has('currency')?' · предпросмотр':'');
+    } catch { $('effectiveRate').textContent='—'; $('markupSummary').textContent='Проверьте значения'; }
+    $('rateSource').textContent=rateSources[settings.rateSource] || 'Сохранённые курсы';
+    $('rateUpdatedAt').textContent=dateTime(settings.rateUpdatedAt || settings.rateDate);
+    $('quoteDate').textContent=settings.rateDate && settings.rateSource!=='manual' ? ' · Котировка '+dateTime(settings.rateDate) : '';
+    if (!dirtyForms.has('currency')) $('autoRate').checked=!settings.manualRate;
+  }
+
+  function packageFields(provider) {
+    const ui=packageUi(provider);
+    return {price:Number($(ui.priceId).value),units:Number($(ui.unitsId).value),
+      currency:$(ui.currencyId).value,preset:$(ui.presetId).value};
+  }
+
+  function renderPackagePreview(provider) {
+    const isDraft=dirtyForms.has(provider);
+    const pack=isDraft?packageFields(provider):calc.readPackage(provider,settings,pricing);
+    const box=$(provider+'PackageTotal');
+    try {
+      const cost=calc.packageCost(pack,settings);
+      box.textContent=(isDraft?'Предпросмотр · ':'')+(pack.currency==='RUB'?'Без надбавки · ':fixed(cost.packageUsd,6)+' USD · ')+asRub(cost.packageRub);
+      $(provider+'UnitPrice').textContent=settings.displayCurrency==='USD'?fmtUnitMoney(cost.unitRub):fixed(cost.unitRub,6)+' ₽';
+    } catch {
+      box.textContent='Укажите цену и количество кредитов.';
+      $(provider+'UnitPrice').textContent='—';
+    }
   }
 
   function selectPackagePreset(provider) {
-    const ui = packageUi(provider);
-    const id = $(ui.presetId).value;
-    const values = packagePresetValues(provider, ui.presets[id]);
-    if (values) {
-      $(ui.priceId).value = values.price;
-      $(ui.unitsId).value = values.units;
+    const ui=packageUi(provider);
+    const preset=ui.presets[$(ui.presetId).value];
+    if (preset) {
+      $(ui.priceId).value=preset.price;
+      $(ui.unitsId).value=preset.units;
+      $(ui.currencyId).value=presetCurrency(provider,preset);
     }
-    setPackageSaveStatus(provider, id === 'custom' ? 'Введите цену и количество, затем сохраните.' : 'Пакет подставлен. Нажмите дискету, чтобы применить.', 'dirty');
+    dirtyForms.add(provider);
+    renderPackagePreview(provider);
+    setPackageSaveStatus(provider,preset?'Нажмите «Сохранить», чтобы применить пакет.':'Введите цену и количество, затем сохраните.','dirty');
+  }
+
+  function bindFinances() {
+    for (const id of ['usdRub','usdSek','markupMode','markupValue']) {
+      $(id).addEventListener(id==='markupMode'?'change':'input',()=>{
+        dirtyForms.add('currency');
+        rateRequest++;
+        if(id==='usdRub'||id==='usdSek') $('autoRate').checked=false;
+        if(id==='markupMode' && $('markupMode').value!=='none' && $('markupValue').value==='') $('markupValue').value=0;
+        const manual=!$('autoRate').checked;
+        renderFx();
+        $('autoRate').checked=!manual;
+        setPackageSaveStatus('currency','Нажмите «Сохранить», чтобы применить изменения.','dirty');
+      });
+    }
+    $('autoRate').addEventListener('change',()=>{
+      rateRequest++;
+      dirtyForms.add('currency');
+      setPackageSaveStatus('currency','Нажмите «Сохранить», чтобы применить режим курса.','dirty');
+    });
+    $('saveCurrencySettings').addEventListener('click',()=>savePackageSettings('currency'));
+    for (const provider of packageProviders) {
+      const ui=packageUi(provider);
+      $(ui.presetId).addEventListener('change',()=>selectPackagePreset(provider));
+      for (const id of [ui.priceId,ui.unitsId,ui.currencyId]) {
+        $(id).addEventListener(id===ui.currencyId?'change':'input',()=>{
+          $(ui.presetId).value='custom';
+          dirtyForms.add(provider);
+          renderPackagePreview(provider);
+          setPackageSaveStatus(provider,'Изменение ещё не сохранено.','dirty');
+        });
+      }
+      $(ui.saveId).addEventListener('click',()=>savePackageSettings(provider));
+    }
+    $('repriceProject').addEventListener('click',openReprice);
+    $('repriceProvider').addEventListener('change',fillRepricePackages);
+    $('repricePlan').addEventListener('change',previewReprice);
+    $('repriceScope').addEventListener('change',previewReprice);
+    $('closeReprice').addEventListener('click',()=>$('repriceDialog').close());
+    $('confirmReprice').addEventListener('click',confirmReprice);
   }
 
   function savePackageSettings(provider) {
-    if (provider === 'currency') {
-      const rate = Number($('usdRub').value);
-      if (!(rate > 0)) return setPackageSaveStatus('currency', 'Укажите курс больше нуля.', 'error');
-      settings.usdRub = rate;
-    } else {
-      const ui = packageUi(provider);
-      const price = Number($(ui.priceId).value);
-      const units = Number($(ui.unitsId).value);
-      if (!(price > 0) || !(units > 0)) return setPackageSaveStatus(provider, 'Цена и количество должны быть больше нуля.', 'error');
-      settings[ui.priceKey] = price;
-      settings[ui.unitsKey] = units;
-      settings[ui.presetKey] = $(ui.presetId).value;
-      settings.packageCatalogVersion = PACKAGE_CATALOG_VERSION;
-      if (provider === 'dreamina') settings.dreaminaPackageCatalogVersion = PACKAGE_CATALOG_VERSION;
-    }
-    saveTariffSettings();
-    renderHeadlineRate();
-    renderResult();
-    renderProject();
-    renderUnitPrices();
-    setPackageSaveStatus(provider, cloudSession ? 'Сохранено. Синхронизируется с облаком.' : 'Сохранено на этом устройстве.', 'saved');
+    let getRates=false;
+    try {
+      if (provider==='currency') {
+        const input=readFxFields(), manual=!$('autoRate').checked;
+        const changed=input.usdRub!==settings.usdRub || input.usdSek!==settings.usdSek;
+        const candidate={...settings,...input,manualRate:manual};
+        calc.rates(candidate);
+        if (changed || (manual && !settings.manualRate)) {
+          Object.assign(candidate,{rateSource:'manual',rateDate:'',rateUpdatedAt:new Date().toISOString()});
+        }
+        getRates=!manual && (settings.manualRate || changed);
+        settings=calc.normalizeFinance(candidate);
+        $('rateStatus').textContent=manual?'Автообновление отключено.':'';
+        rateRequest++;
+      } else {
+        const pack=packageFields(provider);
+        if (!Number.isInteger(pack.units) || pack.units<1) throw Error('Количество кредитов должно быть целым и больше нуля.');
+        if (provider==='dreamina' && pack.currency==='USD' && pack.price===11 && pack.units===3885) {
+          throw Error('Этот пакет устарел. Выберите Individual Basic или укажите актуальную цену.');
+        }
+        calc.writePackage(settings,provider,pack);
+      }
+      dirtyForms.delete(provider);
+      saveTariffSettings();
+      renderHeadlineRate();
+      refreshDisplayAmounts();
+      setPackageSaveStatus(provider,cloudSession?'Сохранено. Синхронизация с облаком…':'Сохранено на этом устройстве.','saved');
+      if (getRates) refreshRate(false);
+    } catch (e) { setPackageSaveStatus(provider,e.message,'error'); }
   }
 
   function hydrateSettings() {
     renderDisplayPreferences();
-    ['usdRub', 'klingPackageUsd', 'klingPackageCredits', 'syntexPackageRub', 'syntexPackageTokens', 'dreaminaPackageUsd', 'dreaminaPackageTokens'].forEach(k => {
-      if ($(k)) $(k).value = settings[k];
-    });
-    if ($('klingPackagePreset')) $('klingPackagePreset').value = KLING_PACKAGE_PRESETS[settings.klingPackagePreset] ? settings.klingPackagePreset : 'custom';
-    if ($('syntexPackagePreset')) $('syntexPackagePreset').value = SYNTEX_PACKAGE_PRESETS[settings.syntexPackagePreset] ? settings.syntexPackagePreset : 'custom';
-    if ($('dreaminaPackagePreset')) $('dreaminaPackagePreset').value = DREAMINA_PACKAGE_PRESETS[settings.dreaminaPackagePreset] ? settings.dreaminaPackagePreset : 'custom';
+    if (!dirtyForms.has('currency')) {
+      for (const id of ['usdRub','usdSek','markupMode','markupValue']) $(id).value=settings[id];
+      $('autoRate').checked=!settings.manualRate;
+    }
+    for (const id of packageProviders) {
+      if (dirtyForms.has(id)) continue;
+      const ui=packageUi(id),p=calc.readPackage(id,settings,pricing);
+      $(ui.presetId).value=ui.presets[p.preset]?p.preset:'custom';
+      $(ui.priceId).value=p.price;
+      $(ui.unitsId).value=p.units;
+      $(ui.currencyId).value=p.currency;
+    }
+    renderFx();
   }
 
   function isLocalDevelopment() {
@@ -873,6 +1063,9 @@
   function switchProjectLibrary(scope) {
     if (window.AIVideoProjectStore.getScope() === scope) return;
     projectLibraryEpoch += 1;
+    if(studio)$('completeProject').disabled=false;
+    clearTimeout(tariffSyncTimer);
+    if ($('repriceDialog')?.open) $('repriceDialog').close();
     projectSyncTimers.forEach(timerId => clearTimeout(timerId));
     projectSyncTimers.clear();
     projectMutationVersions.clear();
@@ -880,7 +1073,7 @@
     window.AIVideoProjectStore.setScope(scope);
     const library = window.AIVideoProjectStore.load(defaultProjectMeta());
     projects = library.projects;
-    activeProjectId = library.activeProjectId;
+    activeProjectId = '';
     loadActiveProjectState();
     actualDraft = { provider: settings.lastActualProvider || 'kling', modelId: '', variantId: '', duration: 5, manualUnits: '' };
   }
@@ -912,9 +1105,10 @@
   }
 
   function refreshProjectsOnForeground() {
+    if (!document.hidden) refreshRate(true);
     if (!cloudSession || document.hidden || Date.now() - lastCloudProjectSyncAt < 1500 || foregroundSyncPromise) return;
     foregroundSyncPromise = synchronizeCloudProjects()
-      .then(() => renderProject())
+      .then(() => synchronizeCloudTariffs()).then(() => renderProject())
       .finally(() => { foregroundSyncPromise = null; });
   }
 
@@ -957,8 +1151,9 @@
   }
 
   function renderHeadlineRate() {
-    if ($('headlineRate')) $('headlineRate').textContent = `1 $ = ${fmtNum(settings.usdRub, 2)} ₽`;
+    if ($('headlineRate')) $('headlineRate').textContent = `1 $ = ${fmtNum(calc.rates(settings).effectiveUsdRub, 4)} ₽`;
     renderDisplayPreferences();
+    renderFx();
   }
 
   function canUseProvider(provider) {
@@ -1003,6 +1198,7 @@
     });
 
     renderCustomProviderTabs();
+    studio?.catalog();
     if (!visibleProviderIds().includes(currentProvider)) setProvider('kling', false);
 
     if ($('actualProvider')) {
@@ -1042,7 +1238,7 @@
     return {
       modelId: saved.modelId || settings.lastCalculatorModelByProvider?.[provider] || (provider === 'kling' ? 'kling-30' : ''),
       variantId: saved.variantId || '',
-      duration: Number(saved.duration) || 5
+      inputs: saved.inputs || [], duration: Number(saved.duration) || 5
     };
   }
 
@@ -1054,7 +1250,7 @@
     const selection = {
       modelId: model.id,
       variantId: variant.id,
-      duration: currentDuration()
+      inputs: studio?.inputs('calc',variant) || [], duration: currentDuration()
     };
     settings.lastCalculatorSelectionByProvider[model.provider] = selection;
     settings.lastProjectSelectionByProvider[model.provider] = { ...selection };
@@ -1067,7 +1263,7 @@
     if (persist) {
       settings.lastCalculatorProvider = provider;
       settings.lastProjectProvider = provider;
-      saveLocal();
+      saveDeviceSettings();
     }
     document.querySelectorAll('.provider-tab').forEach(button => button.classList.toggle('active', button.dataset.provider === provider));
     renderModels();
@@ -1078,7 +1274,9 @@
     const saved = savedCalculatorSelection(currentProvider);
     const selected = models.find(model => model.id === saved.modelId) || models[0];
     $('modelSelect').innerHTML = models.map(model => `<option value="${esc(model.id)}" ${model.id === selected?.id ? 'selected' : ''}>${esc(model.name)}</option>`).join('');
-    renderVariants(saved.variantId);
+    const fresh = freshVariant(selected,saved.variantId);
+    studio?.restore('calc',saved.inputs,fresh);
+    renderVariants(fresh?.id);
     renderDuration(saved.duration);
     renderManualUnits();
     renderResult();
@@ -1103,14 +1301,14 @@
   }
 
   function updateFlashDiscount(fieldId, inputId, model, variant) {
-    const visible = isFlashVideoVariant(model, variant);
+    const visible = !variant?.archive && isFlashVideoVariant(model, variant);
     $(fieldId).classList.toggle('hidden', !visible);
     $(inputId).checked = visible && !variant.id.endsWith('-full');
   }
 
   function referenceOptions(model, selected) {
     if (!selected?.inputSeconds) return '';
-    return model.variants.filter(v => v.inputSeconds && v.resolution === selected.resolution)
+    return model.variants.filter(v => v.inputSeconds && v.mode === selected.mode && v.resolution === selected.resolution)
       .sort((a,b) => a.inputSeconds-b.inputSeconds)
       .map(v => `<option value="${esc(v.id)}" ${v.id === selected.id ? 'selected' : ''}>${v.inputSeconds} с${v.billing.estimatedInput ? ' · расчёт' : ''}</option>`).join('');
   }
@@ -1120,9 +1318,9 @@
       const video = Boolean(v.inputSeconds);
       const show = video && (v.inputSeconds === (selected.inputSeconds || 5) ||
         !model.variants.some(x => x.resolution === v.resolution && x.inputSeconds === (selected.inputSeconds || 5)) && v.inputSeconds === 5);
-      const hide = (video && !show) || (isFlashVideoVariant(model,v) && !v.id.endsWith('-full')) ||
+      const hide = (v.catalog?.promo && !offerOpen() && v.id !== selected.id) || (v.archive && v.id !== selected.id && !settings.manualTokenTariffs?.[model.id+'::'+v.id]) || (video && !show) || (isFlashVideoVariant(model,v) && !v.id.endsWith('-full')) ||
         (v.billing.localQuote && v.id !== selected.id);
-      const label = video ? 'Omni · видео · '+v.resolution : v.label;
+      const label = video ? (v.mode || 'Omni · видео')+' · '+v.resolution : v.label;
       return `<option value="${esc(v.id)}" ${hide ? 'hidden' : ''} ${v.id === selected.id ? 'selected' : ''}>${esc(label)}</option>`;
     }).join('');
   }
@@ -1193,6 +1391,7 @@
     if (!variant) return;
     if (variant.inputSeconds) $('variantSelect').innerHTML = variantOptions(currentModel(), variant);
     setReferenceOptions('calc', currentModel(), variant);
+    studio?.controls('calc',currentModel(),variant);
     const billing = variant.billing;
     const chips = $('durationChips');
     const rangeWrap = $('durationRangeWrap');
@@ -1217,7 +1416,7 @@
           renderManualUnits();
           renderResult();
           rememberCalculatorSelection();
-          saveLocal();
+          saveDeviceSettings();
         };
         chips.appendChild(button);
       });
@@ -1243,7 +1442,7 @@
 
   function currentDuration() {
     const active = $('durationChips').querySelector('.active');
-    return active ? Number(active.dataset.duration) : Number($('durationNumber').value) || 5;
+    return active ? Number(active.dataset.duration) : Number($('durationRange').value || $('durationNumber').value) || 5;
   }
 
   function manualKeyFor(modelId, variantId, duration) {
@@ -1316,7 +1515,9 @@
     const providerName = $('customServiceName').value.trim();
     const modelName = $('customModelName').value.trim();
     const variantName = $('customVariantName').value.trim();
-    const tokenRub = localizedNumber($('customTokenRub').value);
+    const tokenPrice = localizedNumber($('customTokenRub').value);
+    const tokenCurrency = $('customTokenCurrency').value;
+    const tokenRub = Number.isFinite(tokenPrice) && tokenPrice>0 ? calc.packageCost({price:tokenPrice,units:1,currency:tokenCurrency},settings).unitRub : 0;
     const sourceDuration = localizedNumber($('customSourceDuration').value);
     const sourceUnits = localizedNumber($('customSourceUnits').value);
     const message = $('customServiceMessage');
@@ -1332,7 +1533,7 @@
     settings.customTariffs.forEach(row => {
       if (row.providerId === providerId) {
         row.providerName = providerName;
-        row.tokenRub = tokenRub;
+        Object.assign(row,{tokenRub,tokenCurrency,tokenPrice});
       }
     });
     const existingModel = settings.customTariffs.find(row => row.providerId === providerId && normalize(row.modelName) === normalize(modelName));
@@ -1345,7 +1546,7 @@
       id: existing?.id || makeCustomId('custom-tariff'),
       providerId,
       providerName,
-      tokenRub,
+      tokenRub, tokenCurrency, tokenPrice,
       modelId,
       modelName,
       variantId: existing?.variantId || makeCustomId('custom-variant'),
@@ -1359,7 +1560,6 @@
     else settings.customTariffs.push(saved);
 
     saveTariffSettings();
-    saveLocal();
     rebuildPricingWithCustomServices();
     refreshProviderAccess();
     renderManualTariffEditor();
@@ -1380,7 +1580,7 @@
     }
     list.innerHTML = rows.map(row => `
       <article class="manual-tariff-row custom-service-row" data-id="${esc(row.id)}">
-        <div><strong>${esc(row.providerName)} · ${esc(row.modelName)}</strong><span>${esc(row.variantName)} · ${fmtNum(row.sourceUnits, 4)} токенов за ${fmtNum(row.sourceDuration, 2)} сек · 1 токен = ${fmtNum(row.tokenRub, 6)} ₽</span></div>
+        <div><strong>${esc(row.providerName)} · ${esc(row.modelName)}</strong><span>${esc(row.variantName)} · ${fmtNum(row.sourceUnits, 4)} токенов за ${fmtNum(row.sourceDuration, 2)} сек · 1 токен = ${fmtNum(row.tokenPrice || row.tokenRub, 6)} ${esc(row.tokenCurrency || 'RUB')}</span></div>
         <strong>${fmtNum(row.unitsPerSecond, 4)} ток./сек</strong>
         <button class="manual-tariff-remove" type="button" aria-label="Удалить пользовательский тариф ${esc(row.modelName)}">×</button>
       </article>`).join('');
@@ -1390,7 +1590,6 @@
       if (!row || !confirm(`Удалить тариф «${row.providerName} · ${row.modelName} · ${row.variantName}»? Фактические записи сохранят фиксированные суммы, а строки сметы с этой моделью потребуется заменить.`)) return;
       settings.customTariffs = settings.customTariffs.filter(item => item.id !== id);
       saveTariffSettings();
-      saveLocal();
       rebuildPricingWithCustomServices();
       refreshProviderAccess();
       renderManualTariffEditor();
@@ -1415,7 +1614,7 @@
   function renderManualTariffVariants() {
     const model = manualTariffModel();
     if (!model) return;
-    const variants = [...model.variants].sort((a,b) => {
+    const variants = model.variants.filter(v=>(!v.archive && (!v.catalog?.promo || offerOpen())) || settings.manualTokenTariffs?.[model.id+'::'+v.id]).sort((a,b) => {
       if (!a.inputSeconds && !b.inputSeconds) return 0;
       if (!a.inputSeconds || !b.inputSeconds) return a.inputSeconds ? 1 : -1;
       return a.resolution.localeCompare(b.resolution, 'en', {numeric:true}) || a.inputSeconds-b.inputSeconds;
@@ -1457,7 +1656,6 @@
       updatedAt: new Date().toISOString()
     };
     saveTariffSettings();
-    saveLocal();
     $('manualTariffMessage').textContent = `Пользовательский тариф сохранён: ${model.name} · ${variant.label}: ${fmtNum(units, 2)} токенов за ${duration} сек.`;
     renderManualTariffList();
     renderManualUnits();
@@ -1508,7 +1706,6 @@
         if (!Object.keys(saved?.unitsByDuration || {}).length) delete settings.manualTokenTariffs[key];
       }
       saveTariffSettings();
-      saveLocal();
       $('manualTariffMessage').textContent = 'Ручной тариф удалён. Для этой комбинации снова будет использоваться расчёт по токенам.';
       renderManualTariffList();
       renderManualTariffDuration();
@@ -1523,7 +1720,6 @@
     settings.manualTokenTariffs = {};
     settings.syntexManualUnits = {};
     saveTariffSettings();
-    saveLocal();
     $('manualTariffMessage').textContent = 'Пользовательские поправки удалены. Используются базовые тарифы.';
     renderManualTariffEditor();
     renderManualUnits();
@@ -1560,7 +1756,7 @@
   }
 
   function calculate() {
-    return window.AIVideoCalculator.calculateSelection(pricing, settings, currentModel().id, currentVariant().id, currentDuration(), getStoredManualUnits());
+    return window.AIVideoCalculator.calculateSelection(pricing, settings, currentModel().id, currentVariant().id, currentDuration(), getStoredManualUnits(), studio?.inputs('calc',currentVariant()));
   }
 
   function effectiveStatus(result) {
@@ -1703,6 +1899,7 @@
     try {
       result = calculate();
     } catch (error) {
+      studio?.showResult('calc',null);
       $('resultPrice').textContent = '—';
       $('calculatorSummaryPrice').textContent = '—';
       $('resultMeta').innerHTML = `<span>${esc(error.message)}</span><span>Модель присутствует в каталоге, но расход токенов нужно подтвердить.</span>`;
@@ -1713,12 +1910,13 @@
 
     $('resultPrice').textContent = fmtMoney(result.rub);
     $('calculatorSummaryPrice').textContent = fmtMoney(result.rub);
+    if (studio) {studio.showResult('calc',result);return;}
     const unitName = pricing.providers[result.model.provider].unit === 'credits' ? 'credits' : 'токенов';
     $('resultMeta').innerHTML = result.pricingMode === 'manual_duration_override'
       ? `<span>Пользовательский тариф: ${fmtNum(result.units, 2)} токенов за ${fmtNum(result.duration, 2)} сек</span><span>1 токен = ${fmtUnitMoney(result.unitRub)}</span><span>${cloudSession ? 'Поправка синхронизирована с личным облаком.' : 'Поправка хранится только в этом браузере.'}</span>`
       : result.pricingMode === 'manual_tokens_per_second'
       ? `<span>Ручной тариф: ${fmtNum(result.manualTokensPerSecond, 2)} токенов / сек</span><span>${fmtNum(result.duration, 2)} сек × ${fmtNum(result.manualTokensPerSecond, 2)} токенов / сек</span><span>1 токен = ${fmtUnitMoney(result.unitRub)} · ${cloudSession ? 'тариф синхронизирован с личным облаком.' : 'тариф будет синхронизирован после входа.'}</span>`
-      : `<span>${fmtNum(result.units, 2)} ${unitName}</span>${settings.displayCurrency !== 'USD' && result.usd !== null ? `<span>≈ ${fmtUsd(result.usd)}</span>` : ''}<span>1 ${result.model.provider === 'kling' ? 'credit' : 'токен'} = ${fmtUnitMoney(result.unitRub)}</span>${result.model.provider === 'dreamina-plus' ? '<span>Спецкурс: 100 ₽ / 10 500 токенов</span>' : result.model.provider === 'syntex' ? '<span>Расчёт по пакету SYNTX</span>' : `<span>Курс: ${fmtNum(settings.usdRub, 2)} ₽/$</span>`}<span>Тарифная база: ${esc(pricing.updated)}</span>`;
+      : `<span>${fmtNum(result.units, 2)} ${unitName}</span>${settings.displayCurrency !== 'USD' && result.usd !== null ? `<span>≈ ${fmtUsd(result.usd)}</span>` : ''}<span>1 ${result.model.provider === 'kling' ? 'credit' : 'токен'} = ${fmtUnitMoney(result.unitRub)}</span>${result.model.provider === 'dreamina-plus' ? '<span>Спецкурс: 100 ₽ / 10 500 токенов</span>' : result.model.provider === 'syntex' ? '<span>Расчёт по пакету SYNTX</span>' : `<span> ${calc.readPackage(result.model.provider,settings,pricing).currency === 'RUB' ? 'Пакет в рублях без надбавки' : 'Расчётный курс ' + fmtNum(calc.rates(settings).effectiveUsdRub, 4) + ' ₽/$'}</span>`}<span>Тарифная база: ${esc(pricing.updated)}</span>`;
     const status = effectiveStatus(result);
     $('resultMeta').innerHTML += calculationNoteMarkup(result.calculationNote);
     $('resultStatus').className = 'status ' + status;
@@ -1768,7 +1966,7 @@
         project.updatedAt = new Date().toISOString();
       }
     } else {
-      saveLocal();
+      syncActiveProjectState(false);
       const project = window.AIVideoProjectStore.createProject(name, defaultProjectMeta(), defaultProjectItem());
       projects.unshift(project);
       activeProjectId = project.id;
@@ -1780,11 +1978,12 @@
     closeProjectNameDialog();
     saveLocal();
     renderProject();
+    studio?.afterCreate();
   }
 
   function openSavedProject(id) {
     if (id === activeProjectId) return;
-    saveLocal();
+    syncActiveProjectState(false);
     activeProjectId = id;
     loadActiveProjectState();
     actualDraft = { provider: settings.lastActualProvider || 'kling', modelId: '', variantId: '', duration: 5, manualUnits: '' };
@@ -1819,19 +2018,30 @@
     project.completedAt = completing ? now : null;
     project.reopenedAt = completing ? null : now;
     project.updatedAt = now;
+    projectMutationVersions.set(project.id,(projectMutationVersions.get(project.id)||0)+1);
     window.AIVideoProjectStore.save(projects, activeProjectId);
-
+    const epoch=projectLibraryEpoch;
+    $('completeProject').disabled=true;
     if (cloudSession) {
       $('syncStatus').textContent = completing ? 'Сохраняем завершённый проект…' : 'Возвращаем проект в работу…';
       try {
-        await window.AIVideoCloud.saveProject(project);
+        await projectSaveChains.get(project.id)?.catch(()=>{});
+        if(epoch!==projectLibraryEpoch)return;
+        const saved=await window.AIVideoCloud.saveProject(project);
+        if(epoch!==projectLibraryEpoch)return;
+        if(window.AIVideoProjectStore.cloudProjectResponseWins(project,saved)) {
+          projects=projects.map(p=>p.id===saved.id?saved:p);
+          if(activeProjectId===project.id)loadActiveProjectState();
+          window.AIVideoProjectStore.save(projects,activeProjectId);
+        }
         $('syncStatus').textContent = `Синхронизировано ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
       } catch (_) {
         $('syncStatus').textContent = 'Offline: статус сохранён локально';
       }
     }
 
-    if (completing) {
+    $('completeProject').disabled=false;
+    if (completing && activeProjectId === project.id) {
       activeProjectId = '';
       loadActiveProjectState();
       window.AIVideoProjectStore.save(projects, activeProjectId);
@@ -1871,7 +2081,7 @@
     return {
       modelId: saved.modelId || settings.lastProjectModelByProvider?.[provider] || (provider === 'kling' ? 'kling-30' : ''),
       variantId: saved.variantId || '',
-      duration: Number(saved.duration) || 5
+      inputs: saved.inputs || [], duration: Number(saved.duration) || 5
     };
   }
 
@@ -1883,7 +2093,7 @@
     const selection = {
       modelId: model.id,
       variantId: variant.id,
-      duration: initialDurationForVariant(variant, item.duration)
+      inputs: item.inputs || [], duration: initialDurationForVariant(variant, item.duration)
     };
     settings.lastProjectSelectionByProvider[model.provider] = selection;
     settings.lastCalculatorSelectionByProvider[model.provider] = { ...selection };
@@ -1895,19 +2105,20 @@
     const models = modelsForProvider(provider);
     const saved = savedProjectSelection(provider);
     const model = models.find(item => item.id === saved.modelId) || models[0];
-    const variant = model?.variants.find(item => item.id === saved.variantId) || model?.variants?.[0];
-    return {
+    const variant = freshVariant(model,saved.variantId);
+    return recalcProjectItem({
       id: 'p-' + Date.now() + '-' + Math.random().toString(16).slice(2),
       provider,
       modelId: model?.id || '',
       variantId: variant?.id || '',
+      ...(variant?.inputSeconds && saved.inputs?.length ? {inputs:[...saved.inputs]} : {}),
       duration: variant ? initialDurationForVariant(variant, saved.duration) : 5,
       manualUnits: '',
       qty: 1,
       generationsPerVideo: 1,
       rub: 0,
       units: 0
-    };
+    });
   }
 
   function getProjectModel(item) {
@@ -1937,19 +2148,24 @@
     return item;
   }
 
-  function recalcProjectItem(item) {
+  function recalcProjectItem(item, force = false) {
     const key = [item.modelId,item.variantId,item.duration].join('::');
-    if (item.dreaminaSnapshot === key && Number.isFinite(item.rub) && !item.calcError) return item;
+    if (!force && Number.isFinite(item.rub) && (item.units > 0 || item.finance) && !item.calcError) return item;
     delete item.dreaminaSnapshot;
+    delete item.finance;
     normalizeProjectItem(item);
     item.calcError = '';
     try {
-      const result = window.AIVideoCalculator.calculateSelection(pricing, settings, item.modelId, item.variantId, item.duration, item.manualUnits);
+      const current=getProjectVariant(item);
+      if (!current?.inputSeconds || item.inputs?.reduce((a,b)=>a+b,0)!==current.inputSeconds) delete item.inputs;
+      const result = window.AIVideoCalculator.calculateSelection(pricing, settings, item.modelId, item.variantId, item.duration, item.manualUnits,item.inputs);
       item.rub = result.rub;
       item.units = result.units;
       item.name = result.model.name;
       item.variant = result.variant.label;
       if (result.quoteStatus) item.dreaminaSnapshot = key;
+      const pack=calc.readPackage(item.provider,settings,pricing);
+      item.finance=calc.financeSnapshot(item,settings,pack,packageName(item.provider,pack),new Date().toISOString(),'estimate');
       if (result.calculationNote) item.calculationNote = result.calculationNote;
       else delete item.calculationNote;
     } catch (error) {
@@ -1974,13 +2190,12 @@
   }
 
   function projectRow(item, index) {
-    if (item.dreaminaSnapshot && !pricing.models.some(m => m.id === item.modelId && m.variants.some(v => v.id === item.variantId))) {
+    if ((item.units > 0 || item.finance) && !pricing.models.some(m => m.id === item.modelId && m.provider === item.provider && m.variants.some(v => v.id === item.variantId))) {
       const row = document.createElement('article');
       row.className = 'project-editor';
-      row.innerHTML = `<strong>${esc(item.name)} · ${esc(item.variant)} · ${esc(item.duration)} сек</strong><span>Сохранённая цена за генерацию ${fmtMoney(item.rub)}. Для изменения нужен локальный снимок Dreamina.</span>`;
+      row.innerHTML = `<strong>${esc(item.name)} · ${esc(item.variant)} · ${esc(item.duration)} сек</strong><span>Сохранённая цена за генерацию ${fmtMoney(item.rub)}. Этой модели или режима нет в текущей базе.</span>`;
       return row;
     }
-    normalizeProjectItem(item);
     const model = getProjectModel(item);
     const variant = getProjectVariant(item, model);
     const providerModels = modelsForProvider(item.provider);
@@ -1996,6 +2211,7 @@
     row.innerHTML = `
       <div class="project-editor-head">
         <strong>Позиция ${index + 1}</strong>
+        <button type="button" class="quiet to-actual">В расходы →</button>
         <button class="remove" type="button" aria-label="Удалить позицию">×</button>
       </div>
       <div class="project-editor-grid">
@@ -2048,6 +2264,7 @@
 
     bindInlineSyntexComparison(row, () => syntexComparison(item.modelId, item.variantId, item.duration, rowGenerationCount, item.manualUnits));
 
+    if(studio)row.querySelector('.to-actual').addEventListener('click',()=>studio.intoDraft(item));
     row.querySelector('.remove').addEventListener('click', () => {
       projectItems = projectItems.filter(x => x.id !== item.id);
       saveLocal();
@@ -2059,10 +2276,12 @@
       const saved = savedProjectSelection(item.provider);
       const nextModel = modelsForProvider(item.provider).find(model => model.id === saved.modelId) || modelsForProvider(item.provider)[0];
       item.modelId = nextModel.id;
-      const nextVariant = nextModel.variants.find(variant => variant.id === saved.variantId) || nextModel.variants[0];
+      const nextVariant = freshVariant(nextModel,saved.variantId);
       item.variantId = nextVariant.id;
+      if(saved.inputs?.length)item.inputs=[...saved.inputs];
       item.duration = initialDurationForVariant(nextVariant, saved.duration);
       item.manualUnits = '';
+      recalcProjectItem(item,true);
       rememberProjectSelection(item);
       saveLocal();
       renderProject();
@@ -2076,6 +2295,7 @@
       item.variantId = nextModel.variants[0].id;
       item.duration = initialDurationForVariant(nextModel.variants[0], retainedDuration);
       item.manualUnits = '';
+      recalcProjectItem(item,true);
       rememberProjectSelection(item);
       saveLocal();
       renderProject();
@@ -2092,6 +2312,7 @@
       const nextVariant = getProjectVariant(item);
       item.duration = initialDurationForVariant(nextVariant, retainedDuration);
       item.manualUnits = '';
+      recalcProjectItem(item,true);
       rememberProjectSelection(item);
       saveLocal();
       renderProject();
@@ -2099,7 +2320,7 @@
 
     row.querySelector('.project-discount')?.addEventListener('change', event => {
       item.variantId = flashDiscountVariant(item.variantId, event.target.checked);
-      recalcProjectItem(item);
+      recalcProjectItem(item,true);
       rememberProjectSelection(item);
       saveLocal();
       renderProject();
@@ -2115,7 +2336,7 @@
       const manual = row.querySelector('.project-manual');
       if (manual) manual.value = item.manualUnits || '';
       rememberProjectSelection(item);
-      recalcProjectItem(item);
+      recalcProjectItem(item,true);
       saveLocal();
       renderTotals();
       updateProjectLineResult(row, item);
@@ -2158,6 +2379,7 @@
         const n = Number(String(event.target.value).replace(',', '.'));
         item.manualUnits = n > 0 ? n : '';
         if (n > 0) settings.syntexManualUnits[manualKeyFor(item.modelId, item.variantId, item.duration)] = n;
+        recalcProjectItem(item,true);
         saveLocal();
         saveTariffSettings();
         renderProject();
@@ -2233,6 +2455,7 @@
     if (!actualDraft.modelId) {
       const saved = settings.lastActualSelectionByProvider?.[actualDraft.provider] || savedProjectSelection(actualDraft.provider);
       Object.assign(actualDraft, saved);
+      studio?.restore('actual',saved.inputs,freshVariant(actualModelForDraft(),saved.variantId));
     }
     $('actualProvider').value = actualDraft.provider;
 
@@ -2242,10 +2465,11 @@
     actualDraft.modelId = model.id;
     $('actualModel').innerHTML = models.map(item => `<option value="${esc(item.id)}" ${item.id === model.id ? 'selected' : ''}>${esc(item.name)}</option>`).join('');
 
-    const variant = model.variants.find(item => item.id === actualDraft.variantId) || model.variants[0];
+    const variant = freshVariant(model,actualDraft.variantId);
     actualDraft.variantId = variant.id;
     $('actualVariant').innerHTML = variantOptions(model, variant);
     setReferenceOptions('actual', model, variant);
+    studio?.controls('actual',model,variant);
     updateFlashDiscount('actualDiscountField', 'actualDiscount', model, variant);
 
     actualDraft.duration = configureDurationSlider($('actualDurationRange'), $('actualDurationValue'), variant, actualDraft.duration || 5);
@@ -2259,7 +2483,7 @@
     const variant = actualVariantForDraft(model);
     if (!model || !variant) return;
     try {
-      const result = window.AIVideoCalculator.calculateSelection(pricing, settings, model.id, variant.id, actualDraft.duration, actualDraft.manualUnits);
+      const result = window.AIVideoCalculator.calculateSelection(pricing, settings, model.id, variant.id, actualDraft.duration, actualDraft.manualUnits, studio?.inputs('actual',variant));
       $('actualDraftResult').className = 'actual-draft-result ready';
       const detail = result.pricingMode === 'manual_tokens_per_second'
         ? `Ручной тариф ${fmtNum(result.manualTokensPerSecond, 2)} токенов / сек · ${actualDraft.duration} сек`
@@ -2267,29 +2491,132 @@
       $('actualDraftResult').innerHTML = `<span>${detail}${result.calculationNote ? `<br>${esc(result.calculationNote)}` : ''}</span><strong>${fmtMoney(result.rub)}</strong>${syntexCompareMarkup('actual-draft-syntex')}`;
       bindInlineSyntexComparison($('actualDraftResult'), () => syntexComparison(model.id, variant.id, actualDraft.duration, 1, actualDraft.manualUnits));
       $('addActualGeneration').disabled = false;
+      studio?.showResult('actual',result);
     } catch (error) {
       $('actualDraftResult').className = 'actual-draft-result has-error';
       $('actualDraftResult').textContent = '⚠ ' + error.message;
       $('addActualGeneration').disabled = true;
+      studio?.showResult('actual',null);
     }
   }
 
+  function financeDetails(item) {
+    const f=item.finance;
+    if (!f) return '';
+    const pack=f.packageCurrency
+      ? fmtNum(f.packagePrice,8)+' '+esc(f.packageCurrency)+' / '+fmtNum(f.packageCredits,4)+' кр.'
+      : 'Нет исходных параметров пакета';
+    return '<details class="finance-details"><summary>Стоимость при записи</summary>'+
+      '<div>'+esc(f.packageName)+' · '+pack+'</div>'+
+      (f.legacy ? '' : '<div>USD/RUB '+fmtNum(f.usdRub,8)+' · USD/SEK '+fmtNum(f.usdSek,8)+'</div>'+
+        '<div>'+(f.packageCurrency==='RUB'?'Рублёвый пакет без надбавки':markupLabel(f)+' · курс '+fixed(f.effectiveUsdRub,4)+' ₽')+'</div>')+
+      '<div>'+fixed(f.unitRub,6)+' ₽ за единицу · '+asRub(f.rub)+'</div>'+
+      '<div>'+(f.operation==='reprice'?'Пересчитано':f.operation==='repeat'?'Точный повтор':'Записано')+' · '+dateTime(f.recordedAt)+'</div></details>';
+  }
+
+  let pendingReprice = null;
+  function openReprice() {
+    const project=activeProject();
+    if (!project) return;
+    const ids=[...new Set([...projectItems,...actualItems].map(t=>t.provider))]
+      .filter(id=>id!==PRIVATE_PROVIDER_ID && pricing.providers[id] && pricing.providers[id].appearance!=='plus');
+    if (!ids.length) { alert('Нет строк для пересчёта. Специальный тариф Dreamina Plus фиксирован.'); return; }
+    $('repriceTitle').textContent=project.name;
+    $('repriceProvider').innerHTML=ids.map(id=>'<option value="'+esc(id)+'">'+esc(pricing.providers[id].name)+'</option>').join('');
+    $('repriceScope').value='both';
+    fillRepricePackages();
+    $('repriceDialog').showModal();
+  }
+
+  function fillRepricePackages() {
+    const id=$('repriceProvider').value;
+    const pack=calc.readPackage(id,settings,pricing);
+    const options=packageProviders.includes(id) ? Object.entries(packageUi(id).presets) : [];
+    const presetLabel=p=>fmtNum(p.price,8)+' '+p.currency+' / '+fmtNum(p.units,4);
+    $('repricePlan').innerHTML='<option value="current">Текущий · '+presetLabel(pack)+'</option>'+options.filter(([key])=>key!==pack.preset)
+      .map(([preset,p])=>'<option value="'+esc(preset)+'">'+esc(packageName(id,{preset}).split(' · ').slice(1).join(' · '))+' · '+presetLabel({...p,currency:presetCurrency(id,p)})+'</option>').join('');
+    previewReprice();
+  }
+
+  function proposedChange() {
+    const p=activeProject(),id=$('repriceProvider').value, key=$('repricePlan').value;
+    const preset=key==='current'?null:packageUi(id).presets[key];
+    const pack=preset ? {...preset,currency:presetCurrency(id,preset),preset:key} : calc.readPackage(id,settings,pricing);
+    const scope=$('repriceScope').value;
+    const basis={...p,items:projectItems,actualItems,meta:projectMeta};
+    const stamp=JSON.stringify([projectLibraryEpoch,basis,id,pack,scope,calc.rates(settings)]);
+    const at=new Date().toISOString();
+    return {...calc.repriceProject(basis,id,pack,packageName(id,pack),settings,scope,at),pack,stamp,at};
+  }
+
+  function previewReprice() {
+    pendingReprice=null;
+    $('confirmReprice').disabled=true;
+    try {
+      const result=proposedChange();
+      const {pack,before,after,count,skipped}=result;
+      const cost=calc.packageCost(pack,settings);
+      const rows=[['Смета','estimateCost'],['Расходы','actualCost'],['Цена заказчику','quotedPrice'],['Прибыль','actualProfit']];
+      $('repriceBasis').textContent=fixed(cost.unitRub,6)+' ₽ за единицу · '+(pack.currency==='RUB'?'без надбавки':'курс '+fixed(cost.effectiveUsdRub,4)+' ₽/$');
+      $('repriceLines').innerHTML=rows.map(([title,k])=>{
+        const delta=after[k]-before[k];
+        return '<tr><th scope="row">'+title+'</th><td>'+asRub(before[k])+'</td><td>'+asRub(after[k])+'</td><td>'+(delta>0?'+':'')+asRub(delta)+'</td></tr>';
+      }).join('');
+      $('repriceStatus').textContent=(count?'Строк к изменению — '+count+'.':'Изменений нет.')+(skipped?' Пропущено строк без расхода кредитов — '+skipped+'.':'');
+      pendingReprice=result.stamp;
+      $('confirmReprice').disabled=!count;
+    } catch (e) {
+      $('repriceLines').textContent='';
+      $('repriceStatus').textContent=e.message;
+    }
+  }
+
+  function confirmReprice() {
+    if (!pendingReprice || !activeProject()) return;
+    try {
+      const update=proposedChange();
+      if (update.stamp!==pendingReprice) {
+        previewReprice();
+        $('repriceStatus').textContent='Данные изменились. Проверьте обновлённые суммы перед подтверждением.';
+        return;
+      }
+      if (!update.count || !confirm('Применить пересчёт в проекте «'+update.project.name+'»? Изменится строк — '+update.count+'. Предыдущие суммы останутся в истории этих строк.')) return;
+      const updated={...update.project,updatedAt:update.at};
+      const next=projects.map(p=>p.id===updated.id?updated:p);
+      window.AIVideoProjectStore.save(next,activeProjectId);
+      projects=next;
+      projectMutationVersions.set(updated.id,(projectMutationVersions.get(updated.id)||0)+1);
+      loadActiveProjectState();
+      scheduleActiveProjectSync();
+      pendingReprice=null;
+      $('repriceDialog').close();
+      renderProject();
+    } catch(e) { $('repriceStatus').textContent='Ошибка сохранения. '+e.message; }
+  }
+
   function addActualGeneration() {
+    if (activeProject()?.status !== 'active') return;
     const model = actualModelForDraft();
     const variant = actualVariantForDraft(model);
     if (!model || !variant) return;
+    if (variant.catalog?.promo && !offerOpen()) { renderActualDraft();alert('Срок акции истёк. Проверьте стоимость перед записью.');return; }
     try {
-      const result = window.AIVideoCalculator.calculateSelection(pricing, settings, model.id, variant.id, actualDraft.duration, actualDraft.manualUnits);
+      const result = window.AIVideoCalculator.calculateSelection(pricing, settings, model.id, variant.id, actualDraft.duration, actualDraft.manualUnits, studio?.inputs('actual',variant));
       if (result.pricingMode !== 'manual_tokens_per_second' && variant.billing?.type === 'manual_required' && Number(actualDraft.manualUnits) > 0) {
         settings.syntexManualUnits[manualKeyFor(model.id, variant.id, actualDraft.duration)] = Number(actualDraft.manualUnits);
       }
-      actualItems.push({
+      const recordedAt = new Date().toISOString();
+      settings.lastActualProvider=model.provider;
+      settings.lastActualSelectionByProvider ||= {};
+      settings.lastActualSelectionByProvider[model.provider]={modelId:model.id,variantId:variant.id,duration:result.duration,inputs:studio?.inputs('actual',variant)||[]};
+      const record = {
         id: 'a-' + Date.now() + '-' + Math.random().toString(16).slice(2),
         provider: model.provider,
         modelId: model.id,
         modelName: model.name,
         variantId: variant.id,
         variantLabel: variant.label,
+        ...(variant.inputSeconds ? {inputs:studio?.inputs('actual',variant)||[variant.inputSeconds]} : {}),
         duration: result.duration,
         units: result.units,
         unitRub: result.unitRub,
@@ -2298,8 +2625,12 @@
         pricingMode: result.pricingMode,
         ...(result.calculationNote ? {calculationNote:result.calculationNote} : {}),
         manualTokensPerSecond: result.manualTokensPerSecond || 0,
-        recordedAt: new Date().toISOString()
-      });
+        recordedAt
+      };
+      const pack = calc.readPackage(record.provider, settings, pricing);
+      record.finance = calc.financeSnapshot(record, settings, pack, packageName(record.provider, pack), recordedAt);
+      actualItems.push(record);
+      studio?.undo(record);
       saveLocal();
       renderActualList();
       renderTotals();
@@ -2311,8 +2642,9 @@
 
   function renderActualList() {
     if (!$('actualList')) return;
+    studio?.last();
     $('actualEmpty').classList.toggle('hidden', actualItems.length > 0);
-    const unitFor = provider => provider === 'kling' ? 'credits' : 'токенов';
+    const unitFor = provider => provider === 'kling' || provider === 'dreamina' ? 'кр.' : 'ток.';
     $('actualList').innerHTML = actualItems.map((item, index) => `
       <article class="actual-item" data-id="${esc(item.id)}">
         <div class="actual-index">${index + 1}</div>
@@ -2320,6 +2652,7 @@
           <strong>${esc(item.modelName || item.modelId)}</strong>
           <span>${esc(item.variantLabel || item.variantId)} · ${fmtNum(item.duration, 2)} сек · ${fmtNum(item.units, 2)} ${unitFor(item.provider)}</span>
           ${calculationNoteMarkup(item.calculationNote)}
+          ${financeDetails(item)}
         </div>
         <div class="actual-cost"><strong>${fmtMoney(item.rub)}</strong>${syntexCompareMarkup('actual-syntex-compare')}</div>
         <button class="actual-action actual-repeat" type="button" title="Повторить" aria-label="Повторить фактическую генерацию">
@@ -2339,12 +2672,15 @@
       button.addEventListener('click', () => {
         const id = button.closest('.actual-item')?.dataset.id;
         const source = actualItems.find(item => item.id === id);
-        if (!source) return;
+        if (!source || activeProject()?.status !== 'active') return;
+        const recordedAt = new Date().toISOString();
         actualItems.push({
           ...JSON.parse(JSON.stringify(source)),
           id: 'a-' + Date.now() + '-' + Math.random().toString(16).slice(2),
-          recordedAt: new Date().toISOString()
+          recordedAt,
+          finance: calc.repeatSnapshot(source, recordedAt)
         });
+        studio?.undo(actualItems.at(-1));
         saveLocal();
         renderActualList();
         renderTotals();
@@ -2354,6 +2690,10 @@
     $('actualList').querySelectorAll('.actual-remove').forEach(button => {
       button.addEventListener('click', () => {
         const id = button.closest('.actual-item')?.dataset.id;
+        if (activeProject()?.status !== 'active') return;
+        const index=actualItems.findIndex(x=>x.id===id);
+        if(index<0)return;
+        studio?.undo(actualItems[index],index);
         actualItems = actualItems.filter(item => item.id !== id);
         saveLocal();
         renderActualList();
@@ -2367,12 +2707,6 @@
     $('projectPrivateContent').classList.toggle('hidden', !projectAccess);
     $('createProject').classList.toggle('hidden', !projectAccess);
     if (!projectAccess) return;
-    if (activeProject() && activeProject().status !== 'completed') {
-      projectItems = projectItems.map(recalcProjectItem);
-      syncActiveProjectState(false);
-      window.AIVideoProjectStore.save(projects, activeProjectId);
-    }
-
     renderProjectHistory();
     const hasProject = Boolean(activeProject());
     $('projectEmpty').classList.toggle('hidden', hasProject);
@@ -2383,7 +2717,7 @@
     }
     $('projectBuilder').classList.toggle('hidden', !hasProject);
 
-    if (!hasProject) return;
+    if (!hasProject) { studio?.project();return; }
     $('activeProjectName').textContent = activeProject().name;
     $('activeProjectUpdated').textContent = `Изменён ${formatProjectDate(activeProject().updatedAt)}`;
     renderProjectMeta();
@@ -2394,6 +2728,7 @@
     renderActualList();
     renderTotals();
     renderProjectCompletionState();
+    studio?.project();
   }
 
   function renderProjectCompletionState() {
@@ -2407,9 +2742,9 @@
     overview.classList.toggle('hidden', !completed);
     if (completed) {
       renderCompletedOverview();
-      builder.appendChild(completionPanel);
+      if(!studio)builder.appendChild(completionPanel);
     } else {
-      $('actualExpenses').querySelector('.project-subbody').appendChild(completionPanel);
+      if(!studio)$('actualExpenses').querySelector('.project-subbody').appendChild(completionPanel);
     }
     $('activeProjectStatus').textContent = completed ? 'Завершённый проект' : 'Открытый черновик';
     $('activeProjectUpdated').textContent = completed
@@ -2421,14 +2756,15 @@
     $('completionPanelKicker').textContent = completed ? 'Проект сохранён' : 'Финальный шаг';
     $('completionPanelTitle').textContent = completed ? 'Проект завершён' : 'Завершить проект';
     $('completionPanelText').textContent = completed
-      ? 'Расчёт находится в истории и защищён от изменений. При необходимости верните проект в работу.'
-      : 'Проверьте фактические расходы. После завершения проект сохранится в истории и будет доступен только для просмотра.';
+      ? 'Для изменения строк верните проект в работу. Стоимость кредитов можно пересчитать отдельно с подтверждением.'
+      : 'Проверьте фактические расходы. После завершения проект сохранится в истории.';
 
+    $('repriceProject').disabled = ![...projectItems,...actualItems].some(i=>i.provider!==PRIVATE_PROVIDER_ID && pricing.providers[i.provider] && pricing.providers[i.provider].appearance!=='plus' && i.units>0);
     if (completed) {
       $('estimateDetails').open = false;
       $('actualExpenses').open = false;
       builder.querySelectorAll('input, select, button').forEach(control => {
-        if (control.id === 'completeProject' || control.id === 'closeProject' || control.id === 'newProjectFromWorkspace' || control.classList.contains('syntex-compare') || control.disabled) return;
+        if (control.dataset.stage || control.id === 'repriceProject' || control.id === 'completeProject' || control.id === 'closeProject' || control.id === 'newProjectFromWorkspace' || control.classList.contains('syntex-compare') || control.disabled) return;
         control.disabled = true;
         control.dataset.completionDisabled = 'true';
       });
@@ -2481,7 +2817,7 @@
         card.innerHTML = `
           <div class="history-copy">
             <strong>${esc(project.name)}</strong>
-            <span>${completed ? 'Завершён ' + formatProjectDate(project.completedAt) : 'Изменён ' + formatProjectDate(project.updatedAt)} · ${(project.items || []).length} позиций</span>
+            <span>${completed ? 'Завершён ' + formatProjectDate(project.completedAt) : 'Изменён ' + formatProjectDate(project.updatedAt)} · Смета · ${(project.items || []).length} · Записей · ${(project.actualItems || []).length}</span>
           </div>
           <div class="history-finance">
             <div><span>Смета</span><strong>${fmtMoney(totals.estimateCost)}</strong></div>
@@ -2501,6 +2837,7 @@
 
     renderGroup('activeProjectList', activeProjects);
     renderGroup('completedProjectList', completedProjects);
+    studio?.history();
   }
 
   function renderTotals() {
@@ -2538,6 +2875,7 @@
       $('activeProjectPrice').classList.add('hidden');
     }
 
+    studio?.totals(totals);
     $('actualSummary').textContent = fmtMoney(totals.actualCost);
     $('actualVideoTotal').textContent = fmtMoney(totals.actualVideoCost);
     $('actualVideoCount').textContent = `${totals.actualVideoGenerations} шт.`;
@@ -2566,7 +2904,7 @@
       $('varianceValue').textContent = fmtMoney(varianceAbs);
       $('varianceValue').className = 'negative-value';
     } else if (totals.variance < -0.005) {
-      $('varianceLabel').textContent = 'Экономия (пока)';
+      $('varianceLabel').textContent = activeProject()?.status==='completed' ? 'Экономия' : 'Экономия (пока)';
       $('varianceValue').textContent = fmtMoney(varianceAbs);
       $('varianceValue').className = 'positive-value';
     } else {
@@ -2576,14 +2914,12 @@
     }
     $('actualProfit').textContent = fmtMoney(totals.actualProfit);
     $('actualProfit').className = totals.actualProfit < 0 ? 'negative-value' : 'positive-value';
-    $('actualProfitMeta').textContent = `${totals.priceMode === 'custom' ? 'Цена для заказчика' : 'Расчётная цена'} ${fmtMoney(totals.quotedPrice)} − текущий фактический расход ${fmtMoney(totals.actualCost)}. До завершения проекта результат предварительный.`;
+    $('actualProfitMeta').textContent = `${totals.priceMode === 'custom' ? 'Цена для заказчика' : 'Расчётная цена'} ${fmtMoney(totals.quotedPrice)} − текущий фактический расход ${fmtMoney(totals.actualCost)}.` + (activeProject()?.status==='completed' ? '' : ' До завершения проекта результат предварительный.');
   }
 
   function renderUnitPrices() {
     if (!pricing) return;
-    $('klingUnitPrice').textContent = fmtUnitMoney(window.AIVideoCalculator.unitPriceRub('kling', settings, pricing));
-    $('syntexUnitPrice').textContent = fmtUnitMoney(window.AIVideoCalculator.unitPriceRub('syntex', settings, pricing));
-    $('dreaminaUnitPrice').textContent = fmtUnitMoney(window.AIVideoCalculator.unitPriceRub('dreamina', settings, pricing));
+    packageProviders.forEach(renderPackagePreview);
     $('dreaminaPlusUnitPrice').textContent = fmtUnitMoney(window.AIVideoCalculator.unitPriceRub('dreamina-plus', settings, pricing));
   }
 
@@ -2655,61 +2991,58 @@
     }
   }
 
+  let lastFxAttempt = 0;
+  let updatingRate = false;
   async function refreshRate(silent = false) {
-    const button = $('refreshRate');
-    const quick = $('quickRefreshRate');
-    if (!silent) {
-      button.disabled = true;
-      quick.disabled = true;
-      button.textContent = 'Обновляю…';
-      quick.textContent = '…';
-      $('rateStatus').textContent = 'Запрашиваю USD/RUB…';
+    if (updatingRate) return;
+    if (silent && (settings.manualRate || Date.now()-lastFxAttempt<3600000 || Date.now()-Date.parse(settings.rateUpdatedAt)<3600000)) return;
+    if (dirtyForms.has('currency')) {
+      if (!silent) setPackageSaveStatus('currency','Сначала сохраните введённые курсы и надбавку.','dirty');
+      return;
     }
-
-    let lastError = null;
-    for (const fn of [fetchMarketRate, fetchCbrRate]) {
-      try {
-        const result = await fn();
-        if (!Number.isFinite(result.rate)) throw new Error('Некорректный курс');
-        settings.usdRub = Number(result.rate.toFixed(4));
-        $('usdRub').value = settings.usdRub;
-        saveTariffSettings();
-        saveLocal();
-        renderHeadlineRate();
-        renderResult();
-        renderProject();
-        renderUnitPrices();
-        $('rateStatus').textContent = `Курс обновлён: ${result.source}${result.date ? ' · ' + result.date : ''}`;
-        button.disabled = false;
-        quick.disabled = false;
-        button.textContent = 'Обновить курс автоматически';
-        quick.textContent = '↻';
-        return;
-      } catch (error) {
-        lastError = error;
+    if (!silent && settings.manualRate && !confirm('Заменить ручные курсы текущими и включить автообновление?')) return;
+    const seq=++rateRequest, epoch=projectLibraryEpoch;
+    const start=JSON.stringify(calc.rates(settings));
+    updatingRate=true;
+    lastFxAttempt=Date.now();
+    $('refreshRate').disabled=true;
+    $('quickRefreshRate').disabled=true;
+    $('rateStatus').textContent='Получаем оба курса…';
+    try {
+      let pair;
+      for (const [url,cbr] of [['https://open.er-api.com/v6/latest/USD',false],['https://www.cbr-xml-daily.ru/daily_json.js',true]]) {
+        const controller=new AbortController();
+        const timer=setTimeout(()=>controller.abort(),9000);
+        try {
+          const result=await fetch(url,{cache:'no-store',signal:controller.signal});
+          if(!result.ok) continue;
+          pair=calc.marketPair(await result.json(),cbr);
+          break;
+        } catch { /* An incomplete pair cannot replace either saved rate. */ }
+        finally { clearTimeout(timer); }
       }
+      if (seq!==rateRequest || epoch!==projectLibraryEpoch || start!==JSON.stringify(calc.rates(settings))) {
+        $('rateStatus').textContent='Настройки изменились во время запроса. Сохранены ваши значения.';
+        return;
+      }
+      if (!pair) {
+        $('rateStatus').textContent='Не удалось получить оба курса. Используем последнюю сохранённую пару.';
+        return;
+      }
+      Object.assign(settings,pair,{manualRate:false,rateUpdatedAt:new Date().toISOString()});
+      normalizePackageSettings();
+      // Market data is a device cache, not a user edit. Do not mark the tariff set or project as newer.
+      localStorage.setItem(STORAGE_KEY,JSON.stringify(settings));
+      if (!silent) saveTariffSettings();
+      hydrateSettings();
+      renderHeadlineRate();
+      refreshDisplayAmounts();
+      $('rateStatus').textContent='Оба курса обновлены.';
+    } finally {
+      updatingRate=false;
+      $('refreshRate').disabled=false;
+      $('quickRefreshRate').disabled=false;
     }
-
-    if (!silent) $('rateStatus').textContent = 'Не удалось обновить курс. Используется сохранённое значение. ' + (lastError ? lastError.message : '');
-    button.disabled = false;
-    quick.disabled = false;
-    button.textContent = 'Обновить курс автоматически';
-    quick.textContent = '↻';
-    renderHeadlineRate();
-  }
-
-  async function fetchMarketRate() {
-    const response = await fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-store' });
-    if (!response.ok) throw new Error('open.er-api недоступен');
-    const data = await response.json();
-    return { rate: Number(data?.rates?.RUB), source: 'open.er-api', date: data?.time_last_update_utc || '' };
-  }
-
-  async function fetchCbrRate() {
-    const response = await fetch('https://www.cbr-xml-daily.ru/daily_json.js', { cache: 'no-store' });
-    if (!response.ok) throw new Error('cbr-xml-daily недоступен');
-    const data = await response.json();
-    return { rate: Number(data?.Valute?.USD?.Value), source: 'ЦБ РФ / cbr-xml-daily', date: data?.Date || '' };
   }
 
   function downloadJson(payload, filename) {
@@ -2739,6 +3072,7 @@
       key: customRow?.portableProviderKey || providerId,
       name: provider.name,
       tokenRub: window.AIVideoCalculator.unitPriceRub(providerId, settings, pricing),
+      tokenCurrency: provider.package.currency, tokenPrice: provider.package.price / provider.package.units,
       appearance: providerId === PRIVATE_PROVIDER_ID || provider.appearance === 'plus' ? 'plus' : 'custom',
       models
     };
@@ -2755,7 +3089,7 @@
     downloadJson({
       type: 'ai-video-calc-tariffs',
       schemaVersion: 1,
-      appVersion: '4.8',
+      appVersion: '4.9',
       exportedAt: new Date().toISOString(),
       providers
     }, 'ai-video-calc-tariffs.json');
@@ -2819,6 +3153,8 @@
               providerId,
               providerName,
               tokenRub,
+              tokenCurrency: ['SEK','RUB','USD'].includes(providerData.tokenCurrency) ? providerData.tokenCurrency : 'RUB',
+              tokenPrice: Number(providerData.tokenPrice) > 0 ? Number(providerData.tokenPrice) : tokenRub,
               appearance: providerData.appearance === 'plus' ? 'plus' : 'custom',
               portableProviderKey: providerKey,
               modelId,
@@ -2839,7 +3175,6 @@
       }
       if (!imported) throw new Error('В файле нет поддерживаемых тарифов');
       saveTariffSettings();
-      saveLocal();
       rebuildPricingWithCustomServices();
       refreshProviderAccess();
       renderManualTariffEditor();
@@ -2856,14 +3191,14 @@
   function exportData() {
     syncActiveProjectState(false);
     const payload = {
-      app: 'AI VIDEO CALC 4.8',
+      app: 'AI VIDEO CALC 4.9',
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       settings,
       activeProjectId,
       projects
     };
-    downloadJson(payload, 'ai-video-calc-v4.8-data.json');
+    downloadJson(payload, 'ai-video-calc-v4.9-data.json');
   }
 
   async function importData(event) {
@@ -2871,28 +3206,24 @@
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      settings = { ...settings, ...(data.settings || {}) };
-      Object.assign(settings, window.AIVideoPreferences.normalize(settings));
-      if (!settings.syntexManualUnits) settings.syntexManualUnits = {};
-      if (!settings.manualTokenTariffs || typeof settings.manualTokenTariffs !== 'object') settings.manualTokenTariffs = {};
-      if (!Array.isArray(settings.customTariffs)) settings.customTariffs = [];
-      normalizePackageSettings();
+      if (cloudSession) await synchronizeCloudProjects();
+      const store = window.AIVideoProjectStore;
+      const merged = store.mergeImportedProjects(projects, data, defaultProjectMeta());
+      const added = merged.length - projects.length;
+      const hasSettings = data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings);
+      const older = hasSettings && (Date.parse(data.settings.sharedTariffsUpdatedAt) || 0) < (Date.parse(settings.sharedTariffsUpdatedAt) || 0);
+      const useSettings = hasSettings && !older;
+      if (!confirm('Добавить проектов — '+added+'. Существующие проекты и их суммы сохранятся. '+
+        (useSettings ? 'Настройки будут восстановлены из копии.' : 'Текущие настройки сохранятся.'))) return;
+      if (useSettings) mergeTariffSettings(data.settings);
+      dirtyForms.clear();
       rebuildPricingWithCustomServices();
-      if (Array.isArray(data.projects)) {
-        projects = data.projects.map(project => window.AIVideoProjectStore.normalizeProject(project, defaultProjectMeta()));
-        activeProjectId = '';
-      } else {
-        const imported = window.AIVideoProjectStore.createProject('Импортированный проект', defaultProjectMeta());
-        imported.meta = { ...defaultProjectMeta(), ...(data.projectMeta || {}) };
-        imported.items = Array.isArray(data.projectItems) ? data.projectItems : [];
-        imported.actualItems = Array.isArray(data.actualItems) ? data.actualItems : [];
-        projects = [imported];
-        activeProjectId = '';
-      }
+      store.save(merged,'');
+      projects = merged;
+      activeProjectId = '';
       loadActiveProjectState();
-      projectItems = projectItems.map(item => ({ ...item, qty: Math.max(1, Math.round(Number(item.qty) || 1)) }));
-      saveLocal();
-      saveTariffSettings();
+      if (useSettings) saveTariffSettings();
+      if (cloudSession && added) await synchronizeCloudProjects();
       hydrateSettings();
       refreshProviderAccess();
       renderTariffReference();
@@ -2904,8 +3235,7 @@
       renderUnitPrices();
     } catch (error) {
       alert('Не удалось импортировать JSON: ' + error.message);
-    }
-    event.target.value = '';
+    } finally { event.target.value = ''; }
   }
 
   function resetData() {

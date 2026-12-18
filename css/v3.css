@@ -126,3 +126,65 @@ input[type=range]{height:32px;box-shadow:none!important;border:0!important}input
 @media(max-width:680px){.display-preferences{gap:8px;padding:0;margin-bottom:16px}.currency-choice{width:100%}.currency-choice button{min-height:44px;flex:1;justify-content:center}.currency-choice>span{font-size:12px}.display-currency-hint{font-size:12px}.owner-preferences{padding:12px}.owner-provider-toggle{font-size:14px}}
 @media(hover:hover){.currency-choice button[aria-pressed="false"]:hover{background:#202943;border-color:#58688e}.owner-preferences summary:hover{color:#b9c8f1}}
 @media(prefers-reduced-motion:reduce){.currency-choice button{transition:none}}
+
+/* Subscription currencies and project cost history */
+.fx-panel{grid-column:1/-1}
+.fx-heading,.fx-auto,.package-unit{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.fx-heading{margin-bottom:18px}
+.fx-heading h3{margin:0}
+.fx-auto{cursor:pointer;color:var(--text-2);font-size:14px;gap:8px;min-height:32px}
+.fx-auto input{width:19px;height:19px;min-height:0;margin:0;accent-color:var(--accent);cursor:pointer}
+.fx-grid,.finance-pair{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+.fx-grid{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(166px,1.08fr);font-variant-numeric:tabular-nums}
+.fx-grid .field+.field,.finance-pair .field+.field{margin:0}
+.subcard .finance-pair{margin:14px 0}
+.fx-grid input,.fx-grid select,.finance-pair input,.finance-pair select{padding-inline:11px}
+.fx-result{grid-column:-2/-1;align-self:stretch;display:grid;align-content:center;gap:4px;padding:10px 13px;border-left:3px solid var(--money);border-radius:4px 12px 12px 4px;background:rgba(128,231,189,.07);font-size:13px;color:var(--text-2)}
+.fx-result strong,.package-unit strong{color:var(--money);font-size:21px;overflow-wrap:anywhere}
+.fx-result small{font-size:12px}
+.fx-source,.fx-links,.fx-note,.package-total{font-size:13px;line-height:1.55;color:var(--muted);margin:14px 0 0}
+.fx-source,.package-total{color:var(--text-2)}
+.fx-links{margin-top:5px}
+.fx-links a,.finance-details summary{color:var(--accent);text-underline-offset:3px}
+.package-unit{margin-top:8px;font-size:14px}
+.package-unit strong{font-size:18px;font-variant-numeric:tabular-nums}
+.package-save-status.is-error{color:#ffadb6}
+.finance-details{font-size:13px;color:var(--text-2);line-height:1.55;margin-top:6px;max-width:100%;overflow-wrap:anywhere}
+.finance-details summary{cursor:pointer;padding:4px 0;width:fit-content}
+.finance-details[open] summary{margin-bottom:4px}
+.project-dialog.finance-dialog{width:min(690px,calc(100% - 24px));max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain}
+.finance-dialog .project-dialog-card{grid-template-columns:minmax(0,1fr);gap:14px}
+#repriceTitle{color:var(--accent);overflow-wrap:anywhere}
+#repriceBasis,#repriceStatus{color:var(--text-2)}
+.reprice-table{overflow:auto}
+.reprice-table table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+.reprice-table th,.reprice-table td{text-align:right;font-size:inherit;white-space:nowrap;padding:11px 6px;border-bottom:1px solid var(--line-soft)}
+.reprice-table th:first-child{text-align:left}
+.reprice-table td:nth-child(3){color:var(--money);font-weight:700}
+@media(max-width:1050px){
+  .fx-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fx-result{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+}
+@media(max-width:620px){
+  .fx-heading{gap:4px;margin-bottom:12px}
+  .fx-grid,.finance-pair{gap:12px 8px}
+  .fx-grid .field label,.finance-pair .field label{font-size:12px}
+  .fx-grid select,.finance-pair select{padding-left:8px;padding-right:24px}
+  .fx-grid input,.finance-pair input{padding-inline:8px}
+  .fx-auto{min-height:42px}
+  .fx-panel .package-save-row .btn{min-width:0;flex:auto;padding-inline:10px;font-size:13px}
+  .finance-dialog .project-dialog-card{padding:18px 14px;gap:12px}
+  .finance-dialog .finance-pair{grid-template-columns:1fr}
+  .reprice-table table,.reprice-table tbody,.reprice-table tr{display:block}
+  .reprice-table thead{display:none}
+  .reprice-table tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));font-size:13px}
+  .reprice-table th,.reprice-table td{text-align:left;padding:7px 2px;white-space:normal;overflow-wrap:anywhere}
+  .reprice-table th{grid-column:1/-1;border:0;padding-bottom:0}
+  .reprice-table td::before{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-bottom:3px}
+  .reprice-table td:nth-child(2)::before{content:'Было'}
+  .reprice-table td:nth-child(3)::before{content:'Стало'}
+  .reprice-table td:nth-child(4)::before{content:'Разница'}
+}
+@media(max-width:370px){
+  .fx-grid,.finance-pair{grid-template-columns:1fr}
+}

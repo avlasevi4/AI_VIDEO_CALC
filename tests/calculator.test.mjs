@@ -32,7 +32,8 @@ const settings = {
   klingPackageCredits: 660,
   syntexPackageRub: 1690,
   syntexPackageTokens: 680,
-  dreaminaPackageUsd: 11,
+  markupMode: 'none',
+  dreaminaPackageUsd: 12,
   dreaminaPackageTokens: 3885
 };
 
@@ -43,8 +44,8 @@ assert.ok(Math.abs(kling.rub - (40 * 10 / 660 * 75)) < 1e-12);
 
 const dreamina = calc.calculateSelection(pricing, settings, 'dreamina-seedance-25', '720p', 5);
 assert.equal(dreamina.units, 185);
-assert.ok(Math.abs(dreamina.usd - (185 * 11 / 3885)) < 1e-12);
-assert.ok(Math.abs(dreamina.rub - (185 * 11 / 3885 * 75)) < 1e-12);
+assert.ok(Math.abs(dreamina.usd - (185 * 12 / 3885)) < 1e-12);
+assert.ok(Math.abs(dreamina.rub - (185 * 12 / 3885 * 75)) < 1e-12);
 
 for (const modelId of ['dreamina-seedance-25', 'dreamina-plus-seedance-25']) {
   const model = pricing.models.find(item => item.id === modelId);
@@ -64,7 +65,7 @@ for (const modelId of ['dreamina-seedance-25-flash', 'dreamina-plus-seedance-25-
     for (const duration of [4,10,20,30]) {
       const result = calc.calculateSelection(pricing, settings, modelId, variantId, duration);
       assert.equal(result.units, rate * duration);
-      const expectedRub = model.provider === 'dreamina-plus' ? rate * duration * 100 / 10500 : rate * duration * 11 / 3885 * 75;
+      const expectedRub = model.provider === 'dreamina-plus' ? rate * duration * 100 / 10500 : rate * duration * 12 / 3885 * 75;
       assert.ok(Math.abs(result.rub - expectedRub) < 1e-9);
     }
   }
@@ -78,7 +79,7 @@ for (const modelId of ['dreamina-seedance-25-flash', 'dreamina-plus-seedance-25-
       const result = calc.calculateSelection(pricing, settings, modelId, variantId, Number(duration));
       assert.equal(result.units, units);
       assert.match(result.calculationNote, /длительность исходного видео/);
-      const expectedRub = model.provider === 'dreamina-plus' ? units * 100 / 10500 : units * 11 / 3885 * 75;
+      const expectedRub = model.provider === 'dreamina-plus' ? units * 100 / 10500 : units * 12 / 3885 * 75;
       assert.ok(Math.abs(result.rub - expectedRub) < 1e-9);
     }
     for (const duration of [5,6,7,8,9]) {

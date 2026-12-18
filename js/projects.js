@@ -127,6 +127,31 @@
     return payload;
   }
 
+  function mergeImportedProjects(current, data, defaultMeta) {
+    // A restore adds missing projects. Existing IDs (including tombstones) are authoritative:
+    // even a backup from a device with a fast clock cannot silently undo a financial correction.
+    let incoming = data?.projects;
+    if (!Array.isArray(incoming)) {
+      if (!Array.isArray(data?.projectItems) && !Array.isArray(data?.actualItems)) {
+        throw Error('Выберите резервную копию проектов.');
+      }
+      incoming = [{ name:'Импортированный проект', meta:data.projectMeta, items:data.projectItems, actualItems:data.actualItems }];
+    }
+    const projects = new Map(current.map(p => [p.id, p]));
+    for (const raw of incoming) {
+      if (!raw || typeof raw !== 'object' || (!Array.isArray(raw.items) && !Array.isArray(raw.actualItems) && !raw.deletedAt)
+        || raw.id === '__ai_video_calc_shared_tariffs__') throw Error('Некорректная запись проекта.');
+      const project = normalizeProject(raw, defaultMeta);
+      if (!raw.id) {
+        // Pre-library exports have no IDs. Match their normalized contents on repeated imports.
+        const fingerprint = p => JSON.stringify([p.name,p.meta,p.items,p.actualItems]);
+        if ([...projects.values()].some(p => fingerprint(p) === fingerprint(project))) continue;
+      }
+      if (!projects.has(project.id)) projects.set(project.id, project);
+    }
+    return [...projects.values()];
+  }
+
   function reconcileCloudProjects(currentProjects, mergedProjects, startRevisions = {}, currentRevisions = {}) {
     const currentById = new Map((currentProjects || []).map(project => [project.id, project]));
     const mergedById = new Map((mergedProjects || []).map(project => [project.id, project]));
@@ -168,6 +193,7 @@
     normalizeName,
     normalizeProject,
     createProject,
+    mergeImportedProjects,
     reconcileCloudProjects,
     cloudProjectResponseWins,
     load,

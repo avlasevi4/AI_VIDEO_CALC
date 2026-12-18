@@ -31,7 +31,7 @@ const snapshot={scope,points:{}};
 const report={changes:[],failed:[],checked:1};
 const add=t=>snapshot.points[t.title]={...t,units:t.duration*15,checked:'2026-12-15T16:30:00Z'};
 add(t);
-const price=(db,d,manualTokenTariffs)=>calculateSelection(db,{usdRub:70,dreaminaPackageUsd:9,dreaminaPackageTokens:1000,manualTokenTariffs},t.modelId,t.variantId,d);
+const price=(db,d,manualTokenTariffs)=>calculateSelection(db,{usdRub:70,markupMode:'none',dreaminaPackageUsd:9,dreaminaPackageTokens:1000,manualTokenTariffs},t.modelId,t.variantId,d);
 const load=()=>mergeDreamina(base,compile(catalog,snapshot,report,scope));
 assert.throws(()=>compile(catalog,snapshot,report,'different'));
 assert.equal(price(load(),4).units,60);
@@ -91,12 +91,12 @@ assert.equal(comparison.differences.length,10);
 assert.equal(comparison.differences[0][4]-comparison.differences[0][3],20);
 ctx.window.location = {origin:'https://example.org'};
 const web = await localPricing(base);
-assert.equal(web.models.filter(m=>m.provider==='dreamina').length,10);
+assert.equal(web.models.filter(m=>m.provider==='dreamina').length,11);
 for (const [model,expected] of [['happywan',120],['seedance-25-flash',192]]) {
   const result=calculateSelection(web,{},'dreamina-'+model,'cli-first-720p',8);
   assert.equal(result.units,expected);
   assert.equal(result.quoteStatus,'estimate');
-  assert.match(result.calculationNote,/Базовая ставка/);
+  assert.match(result.calculationNote,/По формуле/);
 }
 assert.equal(calculateSelection(web,{},'dreamina-happywan','cli-video9-720p',8).units,255);
 assert.equal(calculateSelection(web,{},'dreamina-seedance-25','cli-video7-480p',8).units,195);

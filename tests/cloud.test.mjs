@@ -18,13 +18,23 @@ const client = {
   },
   from() {
     return {
+      async insert(row) {
+        if (rows.some(item => item.id === row.id)) return { error:{code:'23505'} };
+        rows.push(row);
+        return { error:null };
+      },
       update(row) {
-        return { eq: (_field, id) => ({ is: () => ({ select: async () => {
-          const index = rows.findIndex(item => item.id === id && !item.payload.deletedAt);
-          if (index < 0) return { data: [], error: null };
-          rows[index] = row;
-          return { data: [row], error: null };
-        } }) }) };
+        const filters = {};
+        return {
+          eq(field,value) { filters[field]=value; return this; },
+          is() { return this; },
+          async select() {
+            const index = rows.findIndex(item => item.id === filters.id && item.updated_at === filters.updated_at && !item.payload.deletedAt);
+            if (index < 0) return { data: [], error: null };
+            rows[index] = row;
+            return { data: [row], error: null };
+          }
+        };
       },
       select() {
         return {
@@ -92,7 +102,14 @@ assert.equal(projectRow().payload.status, 'completed');
 assert.equal(projectRow().payload.completedAt, '2026-08-20T02:00:00.000Z');
 
 const loaded = await cloud.loadProjects();
-await cloud.saveProject({ ...loaded[0], name: 'Обновлённый тест' });
+const sameTime = await cloud.synchronize([{ ...loaded[0], actualItems:[{id:'obsolete',rub:1}] }]);
+assert.deepEqual(sameTime[0].actualItems, [], 'unchanged timestamps never overwrite a cloud correction');
+const conflict = await cloud.saveSettings({usdRub:1}, '2026-09-10T07:00:00.000Z', '2026-09-01T07:00:00.000Z');
+assert.equal(conflict.conflict,true);
+assert.equal((await cloud.loadSettings()).settings.usdRub,88.25);
+await cloud.saveSettings({usdRub:89}, '2026-09-10T07:00:00.000Z', cloudSettings.updatedAt);
+assert.equal((await cloud.loadSettings()).settings.usdRub,89);
+await cloud.saveProject({ ...loaded[0], updatedAt:'2026-08-20T03:00:00.000Z', name: 'Обновлённый тест' });
 assert.equal(projectRow().name, 'Обновлённый тест');
 assert.equal(loaded[0].name, 'Тест');
 assert.equal(loaded[0].items[0].generationsPerVideo, 3);

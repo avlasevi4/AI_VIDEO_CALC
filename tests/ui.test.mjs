@@ -33,8 +33,8 @@ assert.match(html, /data-app-view="projects"/, 'projects have a primary navigati
 assert.match(html, /data-app-view="tariffs"/, 'tariffs have a primary navigation tab');
 assert.match(html, /data-provider="dreamina"/, 'Dreamina has a calculator provider tab');
 assert.match(html, /id="customProviderTabs"/, 'custom services have a dedicated calculator provider area');
-assert.match(html, /js\/app\.js\?v=4\.8\.0/, 'release scripts bypass a stale PWA asset cache');
-assert.match(html, /css\/app\.css\?v=4\.8\.0/, 'release styles bypass a stale PWA asset cache');
+assert.match(html, /js\/app\.js\?v=4\.9\.0/, 'release scripts bypass a stale PWA asset cache');
+assert.match(html, /css\/app\.css\?v=4\.9\.0/, 'release styles bypass a stale PWA asset cache');
 assert.match(html, /class="provider-tab provider-tab-plus provider-plus-standalone hidden"[^>]*data-provider="dreamina-plus"[^>]*data-private-provider="dreamina-plus"/, 'Dreamina Plus is a standalone button hidden before owner authorization');
 assert.match(html, /class="provider-tabs"[^>]*aria-label="Публичные провайдеры генерации"[\s\S]*data-provider="kling"[\s\S]*data-provider="syntex"[\s\S]*data-provider="dreamina"[\s\S]*<\/div>\s*<div id="customProviderTabs"/, 'public provider plate contains exactly the three built-in public services before the custom service area');
 assert.match(html, /id="dreaminaPackagePreset"/, 'Dreamina offers selectable official package presets');
@@ -49,7 +49,8 @@ assert.match(html, /value="pro-monthly">Pro · 1 690 ₽ · 680 токенов/,
 assert.match(html, /value="basic-monthly">Basic · 15 \$ · 1 575 кредитов/, 'Dreamina Basic monthly package is the first official preset');
 assert.match(html, /value="standard-monthly">Standard · 36 \$ · 3 885 кредитов/, 'Dreamina Standard uses the published USD package price');
 assert.match(html, /value="advanced-monthly">Advanced · 79 \$ · 8 645 кредитов/, 'Dreamina Advanced uses the published USD package price');
-assert.doesNotMatch(html, /169 SEK|37,90 \$ · 4 725|141,57 \$ · 18 900|17,66 \$ · 1 575/, 'Dreamina presets contain no inferred SEK conversions');
+assert.match(html, /169 SEK/);
+assert.doesNotMatch(html, /37,90 \$ · 4 725|141,57 \$ · 18 900|17,66 \$ · 1 575/, 'Dreamina presets contain no inferred SEK conversions');
 assert.doesNotMatch(html, /Pro · месяц|Max · месяц/, 'obsolete promotional Dreamina package names are removed');
 assert.match(html, /class="subcard dreamina-plus-card hidden"[^>]*data-private-provider="dreamina-plus"/, 'Dreamina Plus tariff card is hidden before owner authorization');
 assert.match(html, /100 ₽ <span>за<\/span> 10 500 токенов/, 'Dreamina Plus fixed exchange remains in the public application source');

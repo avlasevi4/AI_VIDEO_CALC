@@ -65,7 +65,7 @@ const bridge = `
     setup(data, project) {
       pricing = data; projects = [project]; activeProjectId = project.id;
       projectItems = project.items; actualItems = project.actualItems; projectMeta = project.meta;
-      settings.usdRub = 80; cloudSession = {user:{id:'owner'}};
+      settings.usdRub = 80; settings.markupMode = 'none'; cloudSession = {user:{id:'owner'}};
       actualDraft = {provider:'dreamina-plus',modelId:'dreamina-plus-seedance-25',variantId:'720p',duration:10};
     },
     get settings(){return settings}, get project(){return activeProject()},

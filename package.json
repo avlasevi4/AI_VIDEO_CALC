@@ -1,11 +1,11 @@
 {
   "name": "ai-video-calc",
-  "version": "4.8.0",
+  "version": "4.9.0",
   "private": true,
   "scripts": {
     "dreamina:update": "node scripts/dreamina-update.mjs",
     "dreamina:local": "node scripts/dreamina-local.mjs",
-    "test": "node tests/calculator.test.mjs && node tests/pricing.test.mjs && node tests/dreamina.test.mjs && node tests/projects.test.mjs && node tests/cloud.test.mjs && node tests/preferences.test.mjs && node tests/preferences-app.test.mjs && node tests/ui.test.mjs",
-    "check": "node --check js/calculator.js && node --check js/pricing.js && node --check js/projects.js && node --check js/cloud-config.js && node --check js/cloud.js && node --check js/preferences.js && node --check js/app.js && node scripts/validate-pricing.mjs && npm test"
+    "test": "node tests/calculator.test.mjs && node tests/finance.test.mjs && node tests/pricing.test.mjs && node tests/dreamina.test.mjs && node tests/catalog.test.mjs && node tests/projects.test.mjs && node tests/cloud.test.mjs && node tests/preferences.test.mjs && node tests/preferences-app.test.mjs && node tests/ui.test.mjs",
+    "check": "node --check js/calculator.js && node --check js/pricing.js && node --check js/projects.js && node --check js/cloud-config.js && node --check js/cloud.js && node --check js/preferences.js && node --check js/workspace.js && node --check js/app.js && node scripts/validate-pricing.mjs && npm test"
   }
 }

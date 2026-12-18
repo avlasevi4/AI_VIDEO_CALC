@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const CACHE_KEY = 'ai-video-calc-v2-pricing-cache';
-  const PRICING_URL = './data/pricing.json?v=4.8.0';
+  const PRICING_URL = './data/pricing.json?v=4.9.0';
   const DREAMINA_SEEDANCE_25_MODELS = new Set([
     'dreamina-seedance-25',
     'dreamina-plus-seedance-25'
@@ -181,10 +181,119 @@
     return data;
   }
 
+  // A sample is [mode, resolution, input lengths, [[output, credits, optional offer], ...]].
+  // Never synthesize a quote. Exact mode and input lengths must match an observation.
+  const klingIds = {45:'45',40:'40','40v':'40','40h':'40-hdr','40vh':'40-hdr','40f':'40-flash','40fv':'40-flash',
+    '30t':'30-turbo',30:'30','30a':'30','30v':'30',o1:'o1-old',o1v:'o1-old',26:'26','26a':'26',25:'25'};
+  const modeNames = {
+    'Текст':'t2v', 'Первый кадр':'first', 'Два кадра':'frames', 'Ключевые кадры':'keyframes',
+    'Omni · фото':'image', 'Omni без видео':'omni-reference', 'Omni · 2 фото':'two-images',
+    'Первый и промежуточный кадры':'intermediate', 'Omni с видео':'video',
+    'Движение · видео и фото':'motion', 'Монтаж · длина исходника':'edit'
+  };
+  function catalogId(row, mode, res, input) {
+    const short = res.replace(/p$/, '');
+    const key = modeNames[mode];
+    if (row.provider === 'Dreamina') return 'cli-' + key + (input || '') + '-' + res;
+    if (['25','26','26a','30','30a','o1'].includes(row.id) && (key === 'keyframes' || row.id === 'o1'))
+      return short + (row.id.endsWith('a') ? '-a' : '-na');
+    if (row.id === '40f' && key === 'keyframes') return 'no-video-720';
+    if (row.id === 'o1v' && key === 'motion' && input === 5) return 'video-input-' + short;
+    if (row.id === '40v' && input === 5) return 'omni-reference-video-' + short;
+    return key + (input || '') + (row.id === '30a' ? '-audio' : '') + '-' + short;
+  }
+  function catalogVariant(row, mode, quality, input, promo) {
+    const res = quality.toLowerCase();
+    const id = catalogId(row, mode, res, input) + (promo ? '-offer' : '');
+    const rate = (promo ? row.promo : row.rates)[quality];
+    const hdr = row.hdr?.[quality] || 0;
+    const edit = modeNames[mode] === 'edit';
+    const allowed = edit ? [input] : row.only;
+    const min = allowed?.[0] || row.min, max = allowed?.at(-1) || row.max;
+    const unitsByDuration = {}, samples = {};
+    for (let t = min; t <= max; t++) {
+      if (allowed && !allowed.includes(t)) continue;
+      const extra = row.formula === 'minimum' ? Math.max(input, t) : row.formula === 'sum' ? input : 0;
+      unitsByDuration[t] = rate * (t + extra) + hdr * t;
+    }
+    for (const [kind,q,refs,points] of row.samples) {
+      if (q !== quality || refs.reduce((a,b)=>a+b,0) !== input ||
+          (kind !== mode && !(kind === 'Omni · 2 видео и фото' && mode === 'Omni с видео'))) continue;
+      for (const [t,price,offer] of points) {
+        const value = promo ? offer : price;
+        if (value == null) continue;
+        unitsByDuration[t] = value;
+        samples[t] = refs;
+      }
+    }
+    let alias;
+    if (row.id === 'dreamina-seedance-25-flash' && mode === 'Два кадра') alias='keyframes-'+res;
+    if (row.id === 'dreamina-seedance-25' && res !== '4k' && mode === 'Два кадра') alias=res;
+    if (row.id.startsWith('dreamina-seedance-20') && mode === 'Текст') alias=res;
+    const audio = row.id === '30a' || row.id === '26a' ? ' · со звуком' :
+      row.id === '30' || row.id === '26' ? ' · без звука' : '';
+    const display = mode + audio;
+    const label = display + (input ? ' · вход '+input+' с' : '') + ' · ' + quality + (promo ? ' · акция' : '');
+    return {
+      id, label, alias, resolution:res, inputSeconds:input, mode:display, status:'verified',
+      catalog:{id:row.id,rate,hdr,formula:row.formula,mode,quality,promo,offer:Boolean(row.promo),
+        maxRefs:row.formula === 'out' ? 1 : row.maxReferences || 5, samples, note:row.note || ''},
+      billing:{type:'duration_table', unitsByDuration, ...(allowed ? {allowedDurations:allowed} : {durationRange:{min,max,step:1}})}
+    };
+  }
+  function withCatalog(data, includeDreamina = true) {
+    const catalog = data.videoCatalog;
+    if (!catalog?.rows?.length) return data;
+    const models = new Map();
+    for (const row of catalog.rows) {
+      const dreamina = row.provider === 'Dreamina';
+      if (dreamina && !includeDreamina && row.id !== 'dreamina-seedance-10-fast') continue;
+      const key = dreamina ? row.id.replace(/-video$/,'') : 'kling-' + klingIds[row.id];
+      if (!models.has(key)) models.set(key,{id:key,name:row.name,provider:row.provider.toLowerCase(),status:'verified',variants:[]});
+      const model = models.get(key);
+      const kinds = new Set(row.samples.map(sample=>sample[0]).filter(m=>m !== 'Omni · 2 видео и фото'));
+      if (row.id === '40' || row.id === '40f') kinds.add('Текст');
+      if (row.id === '30t') kinds.add('Первый кадр');
+      const video = row.formula !== 'out' || ['30v','o1v'].includes(row.id);
+      for (const kind of kinds) {
+        for (const q of Object.keys(row.rates)) {
+          const max = row.id.startsWith('40') ? 30 : row.id.includes('seedance-26') ? 25 :
+            row.id === 'dreamina-happywan-video' && q === '720p' ? 18 : row.id === 'o1v' ? 10 : 15;
+          const min = modeNames[kind] === 'edit' ? row.min : 1;
+          const inputs = video ? [5,...Array.from({length:max-min+1},(_,i)=>min+i).filter(i=>i!==5)] : [0];
+          for (const input of inputs) {
+            model.variants.push(catalogVariant(row,kind,q,input,false));
+            if (row.promo) model.variants.push(catalogVariant(row,kind,q,input,true));
+          }
+        }
+      }
+    }
+    for (const model of models.values()) {
+      // Preserve the saved IDs and labels of old quotes. They do not appear in new forms.
+      const legacy = data.models.find(m=>m.id===model.id);
+      for (const v of legacy?.variants || []) {
+        if (model.variants.some(x=>x.id===v.id)) continue;
+        let target = model.variants.find(x=>x.alias===v.id);
+        if (!target && v.id.startsWith('omni-reference-')) {
+          target = model.variants.find(x=>x.inputSeconds===5 && x.resolution===v.resolution.toLowerCase());
+        }
+        model.variants.push({...v,archive:true,replacement:target?.id,
+          label:v.label+' · архив',billing:target ? target.billing : v.billing});
+      }
+    }
+    const ordered = [...models.values()].sort((a,b)=>a.provider===b.provider ?
+      a.provider==='kling' ? 0 : b.name.localeCompare(a.name,'en',{numeric:true}) : a.provider === 'kling' ? -1 : 1);
+    data.models = [...ordered,...data.models.filter(m=>!models.has(m.id))];
+    if (includeDreamina) data.dreaminaCheck = {warning:'Оценки Dreamina и Kling от 18.12.2026. Списание может зависеть от условий аккаунта.'};
+    return data;
+  }
+
   async function localPricing(base) {
     if (window.location?.origin !== 'http://127.0.0.1:8416') {
-      return window.location?.origin ? publishedPricing(base) : base;
+      if (!window.location?.origin) return base;
+      return base.videoCatalog ? withCatalog(JSON.parse(JSON.stringify(base))) : publishedPricing(base);
     }
+    base = withCatalog(JSON.parse(JSON.stringify(base)), false);
     try {
       const response = await fetch('./data/pricing.dreamina.local.json', {
         cache:'no-store', headers:{'X-Calc-Local':'1'}, signal:AbortSignal.timeout(20000)

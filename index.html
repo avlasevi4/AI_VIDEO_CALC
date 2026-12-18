@@ -4,46 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#07101a">
-  <meta name="description" content="AI VIDEO CALC 4.8 — проекты, сметы, расходы и общие тарифы AI-видео">
+  <meta name="description" content="AI VIDEO CALC 4.9 — проекты, сметы, расходы и общие тарифы AI-видео">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" href="./icons/pwa-logo-v5-192.png">
   <link rel="apple-touch-icon" href="./icons/pwa-logo-v5-192.png">
-  <link rel="stylesheet" href="./css/app.css?v=4.8.0">
-  <link rel="stylesheet" href="./css/v3.css?v=4.8.0">
-  <title>AI VIDEO CALC 4.8</title>
+  <link rel="stylesheet" href="./css/app.css?v=4.9.0">
+  <link rel="stylesheet" href="./css/v3.css?v=4.9.0">
+  <link rel="stylesheet" href="./css/workspace.css?v=4.9.0">
+  <title>AI VIDEO CALC 4.9</title>
 </head>
-<body>
+<body class="studio">
 <main class="app" data-active-view="calculator">
   <header class="hero">
     <img class="brand-logo" src="./icons/ai-calc-logo.png" alt="Логотип AI VIDEO CALC" width="104" height="104">
     <div class="hero-copy">
-      <div class="eyebrow">Ваше пространство AI-продакшена</div>
       <h1>AI VIDEO CALC</h1>
-      <p>От первой генерации до прибыли проекта.</p>
+      <span class="version">v4.9</span>
     </div>
+  <nav class="app-tabs" aria-label="Основные разделы">
+    <button class="app-tab active" type="button" data-app-view="calculator" aria-controls="calculatorDetails" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 7h6M9 11h1m4 0h1m-6 4h1m4 0h1m-6 3h1m4 0h1"/></svg><span>Калькулятор</span></button>
+    <button class="app-tab" type="button" data-app-view="projects" aria-controls="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Z"/><path d="M8 12h8m-8 4h5"/></svg><span>Мои проекты</span></button>
+    <button class="app-tab" type="button" data-app-view="tariffs" aria-controls="tariffs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span>Тарифы</span></button>
+  </nav>
     <div class="hero-tools">
+      <div class="display-preferences">
+    <div class="currency-choice" role="group" aria-label="Валюта отображения сумм">
+      <span>Валюта сумм</span>
+      <button type="button" aria-label="Рубли" data-display-currency="RUB" aria-pressed="true">₽ <span>Рубли</span></button>
+      <button type="button" aria-label="Доллары" data-display-currency="USD" aria-pressed="false">$ <span>Доллары</span></button>
+    </div>
+    <span id="displayCurrencyHint" class="display-currency-hint" aria-live="polite">Расчёты сохраняются в рублях. Валюта полей ввода указана рядом с ними.</span>
+  </div>
       <div class="version-stack">
-        <div class="version">v4.8</div>
+
         <button id="ownerAccessToggle" class="cloud-access-toggle" type="button" aria-label="Открыть облачную синхронизацию" aria-controls="ownerAccessPanel" aria-expanded="false" title="Облачная синхронизация">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 8.3 4.8 4.8 0 0 0 7 18Z"/><path d="m9.5 13 2.5-2.5 2.5 2.5M12 10.5V16"/></svg>
         </button>
       </div>
       <div class="headline-rate" aria-live="polite">
-        <span>Курс USD / RUB</span>
-        <div class="rate-value"><strong id="headlineRate">1 $ = — ₽</strong><small>для расчётов</small></div>
-        <button id="quickRefreshRate" class="rate-refresh" type="button" aria-label="Обновить курс доллара" title="Обновить курс"></button>
+        <span>Расчётный USD / RUB</span>
+        <button class="rate-value" type="button" data-open-packages title="Курс и пакеты"><strong id="headlineRate">1 $ = — ₽</strong></button>
+        <button id="quickRefreshRate" class="rate-refresh" type="button" aria-label="Обновить курсы USD/RUB и USD/SEK" title="Обновить курсы"></button>
       </div>
     </div>
   </header>
 
-  <div class="display-preferences">
-    <div class="currency-choice" role="group" aria-label="Валюта отображения сумм">
-      <span>Валюта сумм</span>
-      <button type="button" data-display-currency="RUB" aria-pressed="true">₽ <span>Рубли</span></button>
-      <button type="button" data-display-currency="USD" aria-pressed="false">$ <span>Доллары</span></button>
-    </div>
-    <span id="displayCurrencyHint" class="display-currency-hint" aria-live="polite">Расчёты сохраняются в рублях. Валюта полей ввода указана рядом с ними.</span>
-  </div>
+
 
   <section id="ownerAccessPanel" class="cloud-auth-panel hidden" aria-label="Облачная синхронизация">
     <div id="authLoading" class="auth-state"><strong>Проверяем доступ…</strong><span>Локальные проекты уже доступны.</span></div>
@@ -67,33 +73,28 @@
     <div id="authSetup" class="auth-state hidden"><strong>Облачное хранилище ещё не подключено</strong><span>Проекты сохраняются только в этом браузере.</span></div>
   </section>
 
-  <nav class="app-tabs" aria-label="Основные разделы">
-    <button class="app-tab active" type="button" data-app-view="calculator" aria-controls="calculatorDetails" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 7h6M9 11h1m4 0h1m-6 4h1m4 0h1m-6 3h1m4 0h1"/></svg><span>Одна генерация<small>Быстрый расчёт</small></span></button>
-    <button class="app-tab" type="button" data-app-view="projects" aria-controls="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Z"/><path d="M8 12h8m-8 4h5"/></svg><span>Мои проекты<small>Смета, расходы, результат</small></span></button>
-    <button class="app-tab" type="button" data-app-view="tariffs" aria-controls="tariffs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span>Тарифы<small>Модели и стоимость</small></span></button>
-  </nav>
 
-  <details class="card calculator-card view-panel" id="calculatorDetails" data-view="calculator">
-    <summary class="card-summary">
-      <span>
-        <strong>Калькулятор одной генерации</strong>
-        <small>Выберите модель и длительность — узнайте себестоимость</small>
-      </span>
-      <span id="calculatorSummaryPrice" class="summary-price">—</span>
-      <span class="summary-action">Рассчитать</span>
-    </summary>
-    <div class="details-body">
+
+  <details class="card calculator-card view-panel" open id="calculatorDetails" data-view="calculator">
+    <summary hidden>Одна генерация <span id="calculatorSummaryPrice"></span></summary>
+    <div class="studio-heading"><h2>Одна генерация</h2>
+      <button class="btn secondary" type="button" id="compareModels" aria-expanded="false" aria-controls="comparisonList">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l-4-4M20 16H4l4 4"/></svg>Сравнить
+      </button>
+    </div>
+    <div class="studio-columns">
+      <div class="studio-form">
       <div class="provider-selector-row">
         <div class="provider-tabs" role="tablist" aria-label="Публичные провайдеры генерации">
-          <button class="provider-tab active" data-provider="kling" type="button">KLING AI</button>
+          <button class="provider-tab active" data-provider="kling" type="button">Kling AI</button>
           <button class="provider-tab" data-provider="syntex" type="button">SYNTX</button>
-          <button class="provider-tab" data-provider="dreamina" type="button">DREAMINA</button>
+          <button class="provider-tab" data-provider="dreamina" type="button">Dreamina</button>
         </div>
         <div id="customProviderTabs" class="custom-provider-tabs hidden" aria-label="Пользовательские сервисы"></div>
-        <button class="provider-tab provider-tab-plus provider-plus-standalone hidden" data-provider="dreamina-plus" data-private-provider="dreamina-plus" type="button">DREAMINA PLUS</button>
+        <button class="provider-tab provider-tab-plus provider-plus-standalone hidden" data-provider="dreamina-plus" data-private-provider="dreamina-plus" type="button">Dreamina Plus</button>
       </div>
 
-      <div class="grid">
+      <div class="grid picker-grid">
         <div class="field">
           <label for="modelSelect">Модель</label>
           <select id="modelSelect"></select>
@@ -103,13 +104,14 @@
           <select id="variantSelect"></select>
           <label id="calcRefField" class="hidden">Суммарная длина видеовхода<select id="calcRef"></select></label>
         </div>
+        <div class="choice-fields" id="calcChoices"></div>
         <label id="calculatorDiscountField" class="discount-option full hidden"><input id="calculatorDiscount" type="checkbox"> Учитывать скидку</label>
         <div class="field full">
-          <label>Длительность</label>
+          <label for="durationRange">Длительность результата, с</label>
           <div id="durationChips" class="duration-wrap"></div>
           <div id="durationRangeWrap" class="range-row hidden">
             <input id="durationRange" type="range">
-            <input id="durationNumber" type="number" value="5" aria-label="Длительность в секундах">
+            <div class="counter"><button type="button" data-nudge="-1" aria-label="На секунду меньше">−</button><input id="durationNumber" type="number" value="5" aria-label="Длительность в секундах"><button type="button" data-nudge="1" aria-label="На секунду больше">+</button></div>
           </div>
           <div id="durationHint" class="tiny hidden"></div>
         </div>
@@ -120,13 +122,22 @@
         </div>
       </div>
 
-      <div class="result">
+      </div>
+      <div class="studio-summary">
+        <div class="summary-label">Себестоимость генерации</div>
+        <div class="quote-line" aria-live="polite">
         <div id="resultPrice" class="result-price">—</div>
         <div class="syntex-compare-wrap"><button id="compareCalculatorSyntex" class="syntex-compare" type="button" aria-label="Сравнить стоимость в SYNTX" title="Сравнить в SYNTX" aria-expanded="false"><img class="syntex-mark" src="https://syntx.ai/favicons/favicon.svg" alt=""></button><span id="calculatorSyntexComparison" class="syntex-comparison hidden"></span></div>
-        <div id="resultMeta" class="result-meta"></div>
-        <div id="resultStatus" class="status manual">● manual</div>
+        </div>
+        <div id="resultMeta" class="quote-meta"></div>
+        <div id="resultStatus" class="status manual"></div>
+        <div class="quote-tools">
+          <button type="button" class="btn primary" id="transferCalc">В проект <span aria-hidden="true">→</span></button>
+          <button type="button" class="quiet" data-open-packages>Курс и пакет</button>
+        </div>
       </div>
     </div>
+    <section id="comparisonList" hidden class="sheet"></section>
   </details>
 
   <section id="projects" class="card project-card view-panel hidden" data-view="projects">
@@ -144,7 +155,16 @@
         <span><strong>Все проекты</strong><small>Активные черновики и завершённые расчёты</small></span>
         <span id="projectCount" class="history-count">0 проектов</span>
       </summary>
-      <div class="history-groups">
+      <div class="library-tools">
+          <div class="switches" id="historyFilter" role="group" aria-label="Статус проекта">
+            <button type="button" data-filter="all" aria-pressed="true">Все</button>
+            <button type="button" data-filter="active">В работе</button>
+            <button type="button" data-filter="completed">Завершены</button>
+          </div>
+          <input type="search" id="findProject" placeholder="Поиск по названию" aria-label="Найти проект">
+        </div>
+        <p id="noProjects" class="muted" hidden>Подходящих проектов нет.</p>
+        <div class="history-groups">
         <section id="activeProjectsGroup" class="history-group">
           <div class="history-group-head"><strong>Активные</strong><span id="activeProjectCount">0</span></div>
           <div id="activeProjectList" class="project-history-list"></div>
@@ -168,17 +188,17 @@
         <div class="active-project-actions">
           <button id="newProjectFromWorkspace" class="btn secondary" type="button">Новый проект</button>
           <button id="closeProject" class="btn secondary" type="button">Свернуть</button>
+          <button id="repriceProject" class="btn secondary" type="button">Пересчитать</button>
           <button id="renameProject" class="btn secondary" type="button">Переименовать</button>
         </div>
       </div>
 
-      <div class="project-flow" aria-label="Этапы работы с проектом">
-        <div class="project-flow-step estimate-step"><span>1</span><div><strong>Составить смету</strong><small>Запланировать объём и цену работы</small></div></div>
-        <div class="project-flow-line" aria-hidden="true"></div>
-        <div class="project-flow-step actual-step"><span>2</span><div><strong>Записать факт</strong><small>Внести реальные расходы и завершить проект</small></div></div>
+      <div class="switches project-switch" id="projectSwitch" role="group" aria-label="Раздел проекта">
+        <button type="button" data-stage="actual">Расходы <small id="expenseBadge"></small></button>
+        <button type="button" data-stage="estimate">Смета <small id="estimateBadge"></small></button>
+        <button type="button" data-stage="outcome">Итог <small id="outcomeBadge"></small></button>
       </div>
-
-      <div id="completedOverview" class="completed-overview hidden" aria-label="Итоги завершённого проекта"></div>
+      <div id="savedEstimate" class="sheet" hidden></div>
 
       <details id="estimateDetails" class="project-subdetails estimate-details" open>
         <summary>
@@ -256,9 +276,9 @@
           <strong id="actualSummary" class="summary-price">0 ₽</strong>
         </summary>
         <div class="project-subbody">
-          <div class="actual-entry">
-            <div class="actual-entry-title">Записать одну генерацию</div>
-            <div class="project-editor-grid">
+          <div class="studio-columns actual-entry">
+            <div class="studio-form picker-grid">
+              <div id="actualProviders" class="switches" role="group" aria-label="Сервис для записи"></div>
               <div class="field">
                 <label for="actualProvider">Провайдер</label>
                 <select id="actualProvider">
@@ -276,12 +296,13 @@
                 <select id="actualVariant"></select>
                 <label id="actualRefField" class="hidden">Суммарная длина видеовхода<select id="actualRef"></select></label>
               </div>
+              <div class="choice-fields" id="actualChoices"></div>
               <label id="actualDiscountField" class="discount-option project-wide hidden"><input id="actualDiscount" type="checkbox"> Учитывать скидку</label>
               <div class="field full actual-duration-field">
-                <label>Длительность</label>
+                <label for="actualDurationRange">Длительность результата, с</label>
                 <div class="project-duration-slider">
                   <input id="actualDurationRange" type="range">
-                  <output id="actualDurationValue">5 сек</output>
+                  <div class="counter"><button type="button" data-nudge="-1" aria-label="Сократить на секунду">−</button><output id="actualDurationValue">5 сек</output><button type="button" data-nudge="1" aria-label="Продлить на секунду">+</button></div>
                 </div>
               </div>
               <div id="actualManualField" class="field full hidden manual-units">
@@ -289,10 +310,17 @@
                 <input id="actualManualUnits" type="number" min="0.01" step="0.01" placeholder="Указать фактическое списание">
               </div>
             </div>
-            <div id="actualDraftResult" class="actual-draft-result">Выбери параметры генерации.</div>
-            <button id="addActualGeneration" class="btn primary actual-add" type="button">Записать генерацию</button>
+            <div class="studio-summary">
+              <div class="summary-label">Новая генерация</div>
+              <div id="actualDraftResult" class="actual-draft-result" aria-live="polite"></div>
+              <div id="lastExpense"></div>
+              <div class="expense-actions">
+                <button id="repeatLast" type="button" class="btn secondary">Точный повтор<strong id="repeatPrice"></strong></button>
+                <button id="addActualGeneration" class="btn primary actual-add" type="button">Записать новую<strong id="recordPrice"></strong></button>
+              </div>
+            </div>
           </div>
-
+          <div class="journal-head"><h3>Журнал расходов <span id="expenseCount"></span></h3><button type="button" class="quiet" data-stage="outcome">К итогу →</button></div>
           <div id="actualImageFields" class="image-cost-box hidden">
             <div class="field">
               <label for="actualImages">Фактически сгенерировано изображений</label>
@@ -310,6 +338,10 @@
             <div class="metric total-main"><span>Фактическая себестоимость</span><strong id="actualTotal">0 ₽</strong><small>зафиксированный расход</small><div class="syntex-compare-wrap"><button id="compareActualSyntex" class="syntex-compare" type="button" aria-label="Сравнить фактические расходы в SYNTX" title="Сравнить в SYNTX" aria-expanded="false"><img class="syntex-mark" src="https://syntx.ai/favicons/favicon.svg" alt=""></button><span id="actualSyntexComparison" class="syntex-comparison hidden"></span></div></div>
           </div>
 
+        </div>
+      </details>
+      <div id="projectOutcome" hidden>
+          <div id="completedOverview" class="completed-overview hidden"></div>
           <div class="comparison-box">
             <div class="comparison-head"><strong>План ↔ факт</strong><span>Сравнение со сметой проекта</span></div>
             <div class="comparison-grid">
@@ -330,14 +362,26 @@
             <button id="completeProject" class="btn complete-project-btn" type="button">Завершить проект</button>
           </div>
         </div>
-      </details>
     </section>
     </div>
   </section>
 
   <section id="tariffs" class="view-panel hidden" data-view="tariffs">
-  <div class="section-head tariff-heading"><div><div class="eyebrow">Стоимость под контролем</div><h2>Тарифы и модели</h2><p class="muted">Настройте пакеты провайдеров и собственные тарифы в токенах.</p></div></div>
-  <details class="card checker-card">
+    <div class="studio-heading"><h2>Тарифы и модели</h2><button class="quiet" type="button" data-rate-page="info">Справка</button></div>
+    <div class="switches rate-pages" role="group" aria-label="Разделы тарифов">
+      <button type="button" data-rate-page="catalog" aria-pressed="true">Каталог</button>
+      <button type="button" data-rate-page="packages">Курс и пакеты</button>
+      <button type="button" data-rate-page="manual">Свои тарифы</button>
+      <button type="button" data-rate-page="data">Данные</button>
+    </div>
+    <section id="rateCatalog">
+      <div class="library-tools">
+        <div id="catalogProviders" class="switches" role="group" aria-label="Сервисы"></div>
+        <input type="search" id="findModel" aria-label="Поиск модели" placeholder="Найти модель">
+      </div>
+      <div id="catalogList"></div>
+    </section>
+<details class="card checker-card">
     <summary class="card-summary compact-summary">
       <span>
         <strong>Актуальность тарифов</strong>
@@ -351,6 +395,10 @@
         <p>Ниже находятся курсы, пакеты сервисов, базовые тарифы моделей и ваши ручные поправки. Дата показывает состояние встроенной таблицы приложения, а не результат автоматической проверки сайтов прямо сейчас.</p>
       </div>
       <div class="tariff-reference-grid">
+        <article><strong>Курс и пакеты</strong><span>Выберите валюту подписки. Для SEK сумма сначала делится на USD/SEK. Надбавка применяется один раз к USD/RUB. Для рублёвых пакетов её нет.</span></article>
+        <article><strong>Расходы и сметы</strong><span>Точный повтор копирует прежнюю цену. Новая запись использует текущие настройки. В проекте кнопка «Пересчитать» покажет разницу до подтверждения.</span></article>
+        <article><strong>Оценки на 18.12.2026</strong><span>В каталоге 230 оценок Kling и 1 245 оценок Dreamina для одного результата. Для Dreamina проверен формат 16:9. Остальные длительности считаются по формуле. Повышение Draft и Dolby Vision в стоимость не входят.</span></article>
+        <article><strong>Исходные видео</strong><span>В Dreamina оплачивается сумма входа и результата. В Kling 4.0 с видео к длительности результата прибавляется большее из двух значений — суммарный вход или длина результата. В смете указывайте суммарную длительность.</span></article>
         <article><strong>Ручные тарифы</strong><span>Выберите сервис, модель, режим и длительность. Введённое количество токенов заменит базовое значение только для этой комбинации.</span></article>
         <article><strong>Свой сервис</strong><span>Можно добавить собственный сервис, цену одного токена, модель и режим. После сохранения сервис появится в калькуляторе и проектах.</span></article>
         <article><strong>Синхронизация</strong><span id="tariffHelpSync">Без входа ваши тарифы хранятся только в этом браузере.</span></article>
@@ -365,12 +413,27 @@
   <details class="card details" open>
     <summary class="card-summary compact-summary"><span><strong>Настройки и тарифы</strong><small>Курс, пакеты провайдеров и облачные тарифы</small></span></summary>
     <div class="settings-grid">
-      <div class="subcard">
-        <h3>Курс валют</h3>
-        <div class="field"><label for="usdRub">USD → RUB</label><input id="usdRub" type="number" min="1" step="0.01"></div>
-        <div class="package-save-row"><button id="saveCurrencySettings" class="btn package-save" type="button">Сохранить</button><button id="refreshRate" class="btn secondary" type="button">Обновить автоматически</button></div>
-        <div id="currencySaveStatus" class="tiny package-save-status" aria-live="polite">Ручное изменение применяется после сохранения.</div>
-        <div id="rateStatus" class="tiny top-gap-small">Можно изменить вручную или обновить из интернета.</div>
+      <div class="subcard fx-panel">
+        <div class="fx-heading">
+          <h3>Курсы валют</h3>
+          <label class="fx-auto"><input type="checkbox" id="autoRate" checked> Обновлять автоматически</label>
+        </div>
+        <div class="fx-grid">
+          <div class="field"><label for="usdRub">Рыночный USD/RUB</label><input id="usdRub" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div class="field"><label for="usdSek">Рыночный USD/SEK</label><input id="usdSek" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div class="field"><label for="markupMode">Способ расчёта</label><select id="markupMode">
+            <option value="none">Без надбавки</option>
+            <option value="percent">Надбавка в %</option>
+            <option value="fixed">Надбавка в ₽</option>
+          </select></div>
+          <div class="field" id="markupField"><label for="markupValue" id="markupLabel">Надбавка, %</label><input id="markupValue" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div class="fx-result" aria-live="polite"><span>Расчётный USD/RUB</span><strong id="effectiveRate">—</strong><small id="markupSummary"></small></div>
+        </div>
+        <p class="fx-source"><span id="rateSource"></span> · Обновлено <time id="rateUpdatedAt"></time><span id="quoteDate"></span></p>
+        <div class="package-save-row"><button id="saveCurrencySettings" class="btn package-save" type="button">Сохранить</button><button id="refreshRate" class="btn secondary" type="button">Обновить курсы</button><span id="currencySaveStatus" class="tiny package-save-status" aria-live="polite"></span></div>
+        <div id="rateStatus" class="tiny top-gap-small" role="status"></div>
+        <p class="fx-note">Ручной ввод отключает автообновление. Надбавка учитывается один раз при переводе USD в рубли. Рублёвые пакеты от курса не зависят.</p>
+        <div class="fx-links"><a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Курсы ExchangeRate-API</a> · <a href="https://www.cbr-xml-daily.ru/" target="_blank" rel="noopener noreferrer">Резервный источник ЦБ РФ</a></div>
       </div>
       <div class="subcard">
         <h3>Kling AI</h3>
@@ -395,9 +458,13 @@
           </optgroup>
           <option value="custom">Свой пакет</option>
         </select></div>
-        <div class="field"><label for="klingPackageUsd">Цена пакета, $</label><input id="klingPackageUsd" type="number" min="0" step="0.01"></div>
-        <div class="field"><label for="klingPackageCredits">Credits в пакете</label><input id="klingPackageCredits" type="number" min="1" step="1"></div>
-        <div class="tiny">Цена 1 credit: <strong id="klingUnitPrice">—</strong></div>
+        <div class="finance-pair">
+          <div class="field"><label for="klingPackageUsd">Цена пакета</label><input id="klingPackageUsd" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div class="field"><label for="klingPackageCurrency">Валюта подписки</label><select id="klingPackageCurrency"><option value="USD">USD</option><option value="SEK">SEK</option><option value="RUB">RUB</option></select></div>
+        </div>
+        <div class="field"><label for="klingPackageCredits">Кредитов в пакете</label><input id="klingPackageCredits" type="number" min="1" step="1" inputmode="numeric"></div>
+        <div class="package-total" id="klingPackageTotal"></div>
+        <div class="package-unit">Цена 1 кредита <strong id="klingUnitPrice">—</strong></div>
         <div class="package-save-row"><button id="saveKlingSettings" class="btn package-save" type="button">Сохранить</button><span id="klingSaveStatus" class="tiny package-save-status" aria-live="polite"></span></div>
       </div>
       <div class="subcard">
@@ -419,14 +486,19 @@
           </optgroup>
           <option value="custom">Свой пакет</option>
         </select></div>
-        <div class="field"><label for="syntexPackageRub">Стоимость пакета, ₽</label><input id="syntexPackageRub" type="number" min="0" step="0.01"></div>
-        <div class="field"><label for="syntexPackageTokens">Токенов в пакете</label><input id="syntexPackageTokens" type="number" min="1" step="1"></div>
-        <div class="tiny">Цена 1 токена: <strong id="syntexUnitPrice">—</strong></div>
+        <div class="finance-pair">
+          <div class="field"><label for="syntexPackageRub">Цена пакета</label><input id="syntexPackageRub" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div class="field"><label for="syntexPackageCurrency">Валюта подписки</label><select id="syntexPackageCurrency"><option value="USD">USD</option><option value="SEK">SEK</option><option value="RUB">RUB</option></select></div>
+        </div>
+        <div class="field"><label for="syntexPackageTokens">Токенов в пакете</label><input id="syntexPackageTokens" type="number" min="1" step="1" inputmode="numeric"></div>
+        <div class="package-total" id="syntexPackageTotal"></div>
+        <div class="package-unit">Цена 1 токена <strong id="syntexUnitPrice">—</strong></div>
         <div class="package-save-row"><button id="saveSyntexSettings" class="btn package-save" type="button">Сохранить</button><span id="syntexSaveStatus" class="tiny package-save-status" aria-live="polite"></span></div>
       </div>
       <div class="subcard">
         <h3>Dreamina</h3>
         <div class="field"><label for="dreaminaPackagePreset">Тарифный пакет</label><select id="dreaminaPackagePreset">
+          <option value="individual-se">Individual Basic · 169 SEK · 1 575 кредитов · Швеция</option>
           <optgroup label="Официальные цены в USD · ежемесячная подписка">
             <option value="basic-monthly">Basic · 15 $ · 1 575 кредитов</option>
             <option value="standard-monthly">Standard · 36 $ · 3 885 кредитов</option>
@@ -434,9 +506,13 @@
           </optgroup>
           <option value="custom">Свой пакет</option>
         </select></div>
-        <div class="field"><label for="dreaminaPackageUsd">Цена пакета, $</label><input id="dreaminaPackageUsd" type="number" min="0" step="0.01"></div>
-        <div class="field"><label for="dreaminaPackageTokens">Токенов в пакете</label><input id="dreaminaPackageTokens" type="number" min="1" step="1"></div>
-        <div class="tiny">Цена 1 токена рассчитывается по курсу USD: <strong id="dreaminaUnitPrice">—</strong>. По умолчанию: Basic — 15 $ / 1 575 кредитов. Basic, Standard и Advanced взяты из публичной официальной сетки Dreamina от 19.09.2026. Региональные и промо-предложения можно внести как «Свой пакет».</div>
+        <div class="finance-pair">
+          <div class="field"><label for="dreaminaPackageUsd">Цена пакета</label><input id="dreaminaPackageUsd" type="number" min="0" step="any" inputmode="decimal"></div>
+          <div class="field"><label for="dreaminaPackageCurrency">Валюта подписки</label><select id="dreaminaPackageCurrency"><option value="USD">USD</option><option value="SEK">SEK</option><option value="RUB">RUB</option></select></div>
+        </div>
+        <div class="field"><label for="dreaminaPackageTokens">Кредитов в пакете</label><input id="dreaminaPackageTokens" type="number" min="1" step="1" inputmode="numeric"></div>
+        <div class="package-total" id="dreaminaPackageTotal"></div>
+        <div class="package-unit">Цена 1 кредита <strong id="dreaminaUnitPrice">—</strong></div>
         <div class="package-save-row"><button id="saveDreaminaSettings" class="btn package-save" type="button">Сохранить</button><span id="dreaminaSaveStatus" class="tiny package-save-status" aria-live="polite"></span></div>
       </div>
       <div class="subcard dreamina-plus-card hidden" data-private-provider="dreamina-plus">
@@ -454,7 +530,8 @@
         </div>
         <div class="custom-service-editor">
           <div class="field"><label for="customServiceName">Название сервиса</label><input id="customServiceName" type="text" maxlength="60" placeholder="Например: My AI"></div>
-          <div class="field"><label for="customTokenRub">Стоимость 1 токена, ₽</label><input id="customTokenRub" type="number" min="0.000001" step="0.000001" inputmode="decimal" placeholder="Например: 0,25"></div>
+          <div class="field"><label for="customTokenRub">Стоимость 1 токена</label><input id="customTokenRub" type="number" min="0" step="any" inputmode="decimal" placeholder="Например: 0,25"></div>
+          <div class="field"><label for="customTokenCurrency">Валюта сервиса</label><select id="customTokenCurrency"><option value="RUB">RUB</option><option value="USD">USD</option><option value="SEK">SEK</option></select></div>
           <div class="field"><label for="customModelName">Название модели</label><input id="customModelName" type="text" maxlength="80" placeholder="Например: Video Pro"></div>
           <div class="field"><label for="customVariantName">Режим / качество</label><input id="customVariantName" type="text" maxlength="100" placeholder="Например: 1080p Fast"></div>
           <div class="field"><label for="customSourceDuration">Контрольная длительность, сек</label><input id="customSourceDuration" type="number" min="1" max="600" step="1" inputmode="numeric" value="5"></div>
@@ -466,7 +543,7 @@
       </section>
       <section id="dreaminaLocal" class="subcard hidden">
         <h3 id="dreaminaLocalStatus" aria-live="polite"></h3>
-        <p class="tiny">Личные оценки на этом ПК для одного результата 16:9. У Omni выберите длину исходника отдельно. Ползунок задаёт длину результата. Исходники 5 и 15 с проверены, между ними цена расчётная. Ручные поправки имеют приоритет.</p>
+        <p class="tiny">Оценки Dreamina для одного результата 16:9. У Omni выберите длину исходника отдельно. Ползунок задаёт длину результата. Исходники 5 и 15 с проверены, между ними цена расчётная. Ручные поправки имеют приоритет.</p>
         <details><summary>Изменения и непроверенные тарифы</summary>
           <div class="tiny" id="dreaminaLocalDetails" style="white-space:pre-line;overflow-wrap:anywhere;max-height:22rem;overflow:auto"></div>
         </details>
@@ -509,9 +586,42 @@
   </details>
   </section>
 
-  <footer class="footer">AI VIDEO CALC <span>4.8</span> · 18.12.2026</footer>
+  <footer class="footer">AI VIDEO CALC <span>4.9</span> · 18.12.2026</footer>
 </main>
 
+<div id="expenseUndo" role="status" hidden><span></span><button type="button">Отменить</button></div>
+<dialog id="transferDialog" class="project-dialog">
+  <form method="dialog" class="project-dialog-card">
+    <h2>В какой проект?</h2>
+    <p id="transferSummary"></p>
+    <label for="targetProject">Проекты в работе</label>
+    <select id="targetProject"></select>
+    <p>Параметры откроются в расходах. Запись нужно подтвердить отдельно.</p>
+    <div class="dialog-actions"><button class="btn secondary" value="cancel">Отмена</button><button class="btn primary" value="ok">Продолжить</button></div>
+  </form>
+</dialog>
+<dialog id="repriceDialog" class="project-dialog finance-dialog" aria-labelledby="repriceHeading">
+  <div class="project-dialog-card">
+    <div><h2 id="repriceHeading">Пересчёт проекта</h2><strong id="repriceTitle"></strong></div>
+    <div class="finance-pair">
+      <div class="field"><label for="repriceProvider">Сервис</label><select id="repriceProvider"></select></div>
+      <div class="field"><label for="repriceScope">Что пересчитать</label><select id="repriceScope">
+        <option value="both">Смета и расходы</option>
+        <option value="actual">Только расходы</option>
+        <option value="estimate">Только смета</option>
+      </select></div>
+    </div>
+    <div class="field"><label for="repricePlan">Тарифный пакет</label><select id="repricePlan"></select></div>
+    <p id="repriceBasis"></p>
+    <div class="reprice-table"><table><thead><tr><th>Проект</th><th>Было</th><th>Стало</th><th>Разница</th></tr></thead><tbody id="repriceLines"></tbody></table></div>
+    <p id="repriceStatus" role="status"></p>
+    <p>Меняется только цена уже учтённых кредитов. Согласованная вручную цена заказчику и настройки пакетов сохранятся. Изменения вступят в силу после подтверждения.</p>
+    <div class="dialog-actions">
+      <button id="closeReprice" class="btn secondary" type="button">Отмена</button>
+      <button id="confirmReprice" class="btn primary" type="button" disabled>Пересчитать…</button>
+    </div>
+  </div>
+</dialog>
 <dialog id="projectNameDialog" class="project-dialog" aria-labelledby="projectNameTitle">
   <form id="projectNameForm" class="project-dialog-card">
     <div>
@@ -530,13 +640,14 @@
     </div>
   </form>
 </dialog>
-<script src="./vendor/supabase.min.js?v=4.8.0"></script>
-<script src="./js/cloud-config.js?v=4.8.0"></script>
-<script src="./js/cloud.js?v=4.8.0"></script>
-<script src="./js/calculator.js?v=4.8.0"></script>
-<script src="./js/pricing.js?v=4.8.0"></script>
-<script src="./js/projects.js?v=4.8.0"></script>
-<script src="./js/preferences.js?v=4.8.0"></script>
-<script src="./js/app.js?v=4.8.0"></script>
+<script src="./vendor/supabase.min.js?v=4.9.0"></script>
+<script src="./js/cloud-config.js?v=4.9.0"></script>
+<script src="./js/cloud.js?v=4.9.0"></script>
+<script src="./js/calculator.js?v=4.9.0"></script>
+<script src="./js/pricing.js?v=4.9.0"></script>
+<script src="./js/projects.js?v=4.9.0"></script>
+<script src="./js/preferences.js?v=4.9.0"></script>
+<script src="./js/workspace.js?v=4.9.0"></script>
+<script src="./js/app.js?v=4.9.0"></script>
 </body>
 </html>
