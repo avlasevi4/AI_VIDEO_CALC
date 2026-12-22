@@ -217,11 +217,11 @@
     const inherited = variant.alias && settings.manualTokenTariffs?.[model.id+'::'+variant.alias];
     const rateOverride = storedTariff ?? (model.provider==='syntex' ? inherited : null);
     const manualTokensPerSecond = Math.max(0, safeNumber(typeof rateOverride === 'object' ? rateOverride?.unitsPerSecond : rateOverride, 0));
-    // O1 image/video used to be manual-only. Retain the user's per-duration prices.
-    const manualO1 = model.id==='syntx-kling' && ['o1-i2v','o1-v2v'].includes(variant.id)
+    // A formerly manual SYNTX entry may now have a published quote.
+    const savedUnits = model.provider==='syntex' && variant.catalog
       ? settings.syntexManualUnits?.[tariffKey+'::'+normalizedDuration] : undefined;
     const manualDurationUnits = Math.max(0, safeNumber(storedTariff?.unitsByDuration?.[String(normalizedDuration)]
-      ?? inherited?.unitsByDuration?.[String(normalizedDuration)] ?? manualO1, 0));
+      ?? inherited?.unitsByDuration?.[String(normalizedDuration)] ?? savedUnits, 0));
     if (manualDurationUnits > 0) {
       const unitRub = unitPriceRub(model.provider, settings, pricing);
       return {
@@ -258,7 +258,7 @@
     if (variant.catalog) {
       const c = variant.catalog;
       units = billableUnits(variant.billing, normalizedDuration, manualUnits);
-      const measured = c.samples[normalizedDuration];
+      const measured = c.samples[variant.billing.type==='fixed_generation' ? 1 : normalizedDuration];
       const expectedInput = c.matchInput ? normalizedDuration : variant.inputSeconds;
       const refs = inputLengths?.length ? inputLengths : (expectedInput ? [expectedInput] : []);
       if (model.provider==='syntex' && (!Array.isArray(refs) || refs.length>c.maxRefs ||
@@ -267,7 +267,11 @@
       }
       const exact = Boolean(measured && measured.join('+') === refs.join('+'));
       quoteStatus = exact ? 'exact' : 'estimate';
-      if (model.provider==='syntex') {
+      if (c.provided) {
+        quoteStatus = exact ? 'provided' : 'estimate';
+        quoteNote = (exact ? 'Цена пользователя' : 'Пропорционально цене пользователя за '+c.anchor+' с')+
+          ' · '+c.provided.split('-').reverse().join('.')+' · без дополнительной скидки';
+      } else if (model.provider==='syntex') {
         const date = (c.previousDates?.[normalizedDuration] || c.checked).split('-').reverse().join('.');
         quoteNote = (exact ? 'Оценка SYNTX' : 'По формуле SYNTX')+' · '+date;
       } else quoteNote = (exact ? 'Оценка ' : 'По формуле · ') + (model.provider === 'kling' ? 'Kling' : 'Dreamina · 16:9') +

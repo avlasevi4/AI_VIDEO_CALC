@@ -490,7 +490,7 @@
       data:()=>pricing, settings:()=>settings, projects:()=>projects.filter(p=>!p.deletedAt),
       providers:visibleProviderIds, retiredExpense, project:activeProject, records:()=>actualItems, lines:()=>projectItems,
       epoch:()=>projectLibraryEpoch, view:setView, create:createNewProject, open:openSavedProject,
-      calculate, equivalent:syntexEquivalent, durations:tariffDurationsForVariant,
+      calculate, equivalent:syntexEquivalent, durations:tariffDurationsForVariant, durationLabel,
       selection:side=>side==='calc'
         ? {model:currentModel(),variant:currentVariant(), duration:currentDuration()}
         : {model:actualModelForDraft(),variant:actualVariantForDraft(),duration:actualDraft.duration},
@@ -1331,10 +1331,10 @@
     return model.variants.map(v => {
       const video = Boolean(v.inputSeconds);
       const show = video && (v.inputSeconds === (selected.inputSeconds || 5) ||
-        !model.variants.some(x => x.resolution === v.resolution && x.inputSeconds === (selected.inputSeconds || 5)) && v.inputSeconds === 5);
+        !model.variants.some(x => x.mode === v.mode && x.resolution === v.resolution && x.inputSeconds === (selected.inputSeconds || 5)) && v.inputSeconds === 5);
       const hide = (v.catalog?.promo && !offerOpen() && v.id !== selected.id) || (v.archive && v.id !== selected.id && !settings.manualTokenTariffs?.[model.id+'::'+v.id]) || (video && !show) || (isFlashVideoVariant(model,v) && !v.id.endsWith('-full')) ||
         (v.billing.localQuote && v.id !== selected.id);
-      const label = video ? (v.mode || 'Omni · видео')+' · '+v.resolution : v.label;
+      const label = video ? (v.mode || 'Omni · видео')+' · '+(v.catalog?.quality || v.resolution) : v.label;
       return `<option value="${esc(v.id)}" ${hide ? 'hidden' : ''} ${v.id === selected.id ? 'selected' : ''}>${esc(label)}</option>`;
     }).join('');
   }
@@ -1351,6 +1351,14 @@
     const selected = model.variants.find(variant => variant.id === preferredVariantId) || model.variants[0];
     $('variantSelect').innerHTML = variantOptions(model, selected);
     $('variantField').classList.toggle('hidden', model.variants.length === 1 && /^(Стандартный режим|Hailuo MiniMax|Pika|Topaz AI 2\.5|Lip Sync|Act-One|Аватар)$/.test(model.variants[0].label));
+  }
+
+  function durationLabel(variant) {
+    if (variant.billing.type==='fixed_generation') return 'Длительность для учёта, с · цена за запрос';
+    if (variant.catalog?.audioInput) return 'Длительность аудио, с';
+    if (variant.catalog?.matchInput) return 'Длительность исходного видео, с';
+    if (variant.catalog?.extend) return 'Добавить к исходному видео, с';
+    return 'Длительность результата, с';
   }
 
   function initialDurationForVariant(variant, preferred = 5) {
@@ -1447,7 +1455,7 @@
       $('durationNumber').min = range.min;
       $('durationNumber').max = range.max;
       $('durationNumber').step = range.step;
-      if (range.generic) {
+      if (range.generic && billing.type !== 'fixed_generation') {
         hint.textContent = 'Диапазон длительности здесь служебный для расчёта. Допустимую длину выбранного режима проверь в SYNTX.';
         hint.classList.remove('hidden');
       }
@@ -1799,6 +1807,11 @@
       return match(modelId,variantId,legacyVideo ? 'Прежний тариф без учёта длины исходника' : '');
     }
 
+    if (modelId === 'dreamina-seedance-26-flash') {
+      const parts = /^cli-(first|frames)-(720p|1080p)$/.exec(variantId);
+      return parts && !input ? match('syntx-seedance-26-flash', parts[1]+'-'+parts[2]) : null;
+    }
+
     if (modelId === 'dreamina-happywan' || modelId === 'dreamina-happywan-prime') {
       const parts = /^cli-(t2v|first|frames|image|video\d+)-(480p|720p|1080p)$/.exec(variantId);
       if (!parts) return null;
@@ -1806,6 +1819,11 @@
       const mode = kind.startsWith('video') ? 'video'+input : kind==='first' ? 'frames' : kind;
       return match(modelId.replace('dreamina-', 'syntx-'), mode+'-'+q,
         kind==='first' ? 'Ориентир по двум кадрам' : '');
+    }
+
+    if (modelId==='dreamina-seedance-10-fast') {
+      const parts=/^cli-(t2v|first)-(720|1080)p$/.exec(variantId);
+      return parts ? match('syntx-seedance',(parts[1]==='first'?'i2v-':'')+'10-pro-fast-'+parts[2]) : null;
     }
 
     // Keep the existing Seedance rates. They distinguish video from no video,
@@ -1823,6 +1841,10 @@
 
     const key = variantId.replace(/-offer$/,'');
     const res = v.resolution?.toLowerCase();
+    if (modelId==='kling-30' && /^motion\d+-(720|1080)$/.test(key)) {
+      if (refs.length!==1 || input!==Number(duration)) return null;
+      return match('syntx-kling','motion-30-'+res.replace(/p$/,''));
+    }
     if (modelId==='kling-45') {
       const mode = /^(t2v|first|frames)-/.exec(key)?.[1];
       return mode ? match('syntx-kling-45',mode+'-'+res) : null;
@@ -1854,12 +1876,17 @@
     };
     const mapped = klingVariants[modelId]?.[key];
     if (!mapped) return null;
-    // In SYNTX these Kling versions expose a first frame, not a separate two-frame quote.
-    // The old offline grid and existing user overrides may still use the text key.
+    // Keep explicit overrides even if the user's old key predates two-frame quotes.
     if (v.catalog && pricing.syntexCatalog) {
       const first = 'i2v-'+modelId.slice(6)+(modelId==='kling-25'?'-turbo':'')+'-'+key.replace(/-na$/,'');
       const manual = id=>manualTokenTariffFor('syntx-kling',id,duration)>0;
-      if (!manual(first) && manual(mapped)) return match('syntx-kling',mapped,'Текст вместо ключевых кадров');
+      const frames = 'frames-'+modelId.slice(6)+'-'+key.replace(/-na$/,'');
+      if (!manual(frames)) {
+        if (manual(first)) return match('syntx-kling',first,'Ориентир по первому кадру');
+        if (manual(mapped)) return match('syntx-kling',mapped,'Текст вместо ключевых кадров');
+      }
+      const exact=match('syntx-kling',frames);
+      if (exact) return exact;
       return match('syntx-kling',first,'Ориентир по первому кадру');
     }
     return match('syntx-kling',mapped);
@@ -1875,13 +1902,16 @@
       const quantity = Math.max(1, Number(count) || 1);
       const isManual = result.pricingMode.startsWith('manual') || result.variant.billing.type==='manual_required';
       const status = isManual ? ['Свой тариф',target.warning].filter(Boolean).join(' · ') : target.warning ||
-        (result.quoteStatus==='estimate' ? 'По формуле' : result.quoteStatus==='exact' ? 'Проверено' : '');
-      const timing = target.inputs.length ? 'Вход '+target.inputs.join(' + ')+' с · выход '+duration+' с' : duration+' с';
+        (result.variant.catalog?.provided ? result.calculationNote :
+          result.quoteStatus==='estimate' ? 'По формуле' : result.quoteStatus==='exact' ? 'Проверено' : '');
+      const timing = result.variant.billing.type==='fixed_generation' ? 'за запрос' :
+        result.variant.catalog?.extend ? 'Вход '+target.inputs.join(' + ')+' с · продление '+duration+' с' :
+        target.inputs.length ? 'Вход '+target.inputs.join(' + ')+' с · выход '+duration+' с' : duration+' с';
       const title = result.variant.catalog?.flat ? result.variant.label : result.model.name+' · '+result.variant.label;
       return {
         rub:result.rub*quantity, units:result.units*quantity, count:quantity,
         label:title.replace(/ · вход \d+ с/,'')+' · '+timing+(quantity>1?' × '+quantity:''),
-        status, estimated:Boolean(target.warning) || (!isManual && result.quoteStatus==='estimate')
+        status, estimated:Boolean(target.warning) || (!isManual && ['estimate','provided'].includes(result.quoteStatus))
       };
     } catch (error) {
       return { error: error.message };
@@ -1995,7 +2025,8 @@
     $('resultStatus').textContent = ['manual_duration_override', 'manual_tokens_per_second'].includes(result.pricingMode) ? '● свой тариф' : status === 'verified' ? '✓ verified' : status === 'unverified' ? '⚠ unverified' : '● manual';
     if (result.quoteStatus) {
       $('resultStatus').className = 'status ' + (result.quoteStatus === 'exact' ? 'verified' : 'manual');
-      $('resultStatus').textContent = result.quoteStatus === 'exact' ? '✓ Оценка CLI' : '≈ Расчёт';
+      $('resultStatus').textContent = result.quoteStatus === 'provided' ? 'Цена пользователя' :
+        result.quoteStatus === 'exact' ? '✓ Оценка CLI' : '≈ Расчёт';
     }
   }
 
@@ -2282,8 +2313,12 @@
   }
 
   function projectRow(item, index) {
-    const available = pricing.models.some(m => m.id === item.modelId && m.provider === item.provider && m.variants.some(v => v.id === item.variantId));
-    if (retiredExpense(item) || (!available && (item.units>0 || item.finance))) {
+    const available = pricing.models.find(m=>m.id===item.modelId && m.provider===item.provider)
+      ?.variants.find(v=>v.id===item.variantId);
+    // A saved manual line may use a length that the new service no longer offers.
+    const oldDuration = item.provider==='syntex' && available?.catalog &&
+      !tariffDurationsForVariant(available).includes(Number(item.duration));
+    if (retiredExpense(item) || ((!available || oldDuration) && (item.units>0 || item.finance))) {
       const row = document.createElement('article');
       row.className = 'project-editor';
       row.dataset.id = item.id;
@@ -2327,7 +2362,7 @@
         </div>
         ${isFlashVideoVariant(model, variant) ? `<label class="discount-option project-wide"><input class="project-discount" type="checkbox" ${variant.id.endsWith('-full') ? '' : 'checked'}> Учитывать скидку</label>` : ''}
         <div class="field">
-          <label>Длительность</label>
+          <label>${esc(durationLabel(variant))}</label>
           ${projectDurationControl(item, variant)}
         </div>
         <div class="field">
@@ -3219,7 +3254,7 @@
     downloadJson({
       type: 'ai-video-calc-tariffs',
       schemaVersion: 1,
-      appVersion: '5.0',
+      appVersion: '5.2',
       exportedAt: new Date().toISOString(),
       providers
     }, 'ai-video-calc-tariffs.json');
@@ -3322,14 +3357,14 @@
   function exportData() {
     syncActiveProjectState(false);
     const payload = {
-      app: 'AI VIDEO CALC 5.0',
+      app: 'AI VIDEO CALC 5.2',
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       settings,
       activeProjectId,
       projects
     };
-    downloadJson(payload, 'ai-video-calc-v5.0-data.json');
+    downloadJson(payload, 'ai-video-calc-v5.2-data.json');
   }
 
   async function importData(event) {

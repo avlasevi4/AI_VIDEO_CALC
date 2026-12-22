@@ -46,8 +46,8 @@ assert.match(html, /data-app-view="tariffs"/, 'tariffs have a primary navigation
 assert.match(html, /data-provider="dreamina"/, 'Dreamina has a calculator provider tab');
 assert.doesNotMatch(html, /dreamina[- ]plus|showDreaminaPlus/i);
 assert.match(html, /id="customProviderTabs"/, 'custom services have a dedicated calculator provider area');
-assert.match(html, /js\/app\.js\?v=5\.0\.0/, 'release scripts bypass a stale PWA asset cache');
-assert.match(html, /css\/app\.css\?v=5\.0\.0/, 'release styles bypass a stale PWA asset cache');
+assert.ok(html.includes('js/app.js?v='+version+'"'), 'release scripts bypass a stale PWA asset cache');
+assert.ok(html.includes('css/app.css?v='+version+'"'), 'release styles bypass a stale PWA asset cache');
 assert.match(html, /class="provider-tabs"[^>]*aria-label="Публичные провайдеры генерации"[\s\S]*data-provider="kling"[\s\S]*data-provider="syntex"[\s\S]*data-provider="dreamina"[\s\S]*<\/div>\s*<div id="customProviderTabs"/, 'public provider plate contains exactly the three built-in public services before the custom service area');
 assert.match(html, /id="dreaminaPackagePreset"/, 'Dreamina offers selectable official package presets');
 assert.match(html, /id="klingPackagePreset"/, 'Kling offers selectable current package presets');

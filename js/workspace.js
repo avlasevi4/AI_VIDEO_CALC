@@ -11,7 +11,7 @@
     const up = ()=>window.scrollTo(0,0);
     const providerName = id=>api.data().providers[id]?.name || id;
     const sum = a=>a.reduce((x,y)=>x+y,0);
-    const hasVideo = v=>Boolean(v.inputSeconds);
+    const hasVideo = v=>Boolean(v.inputSeconds || v.catalog?.matchInput);
     const currentInputs = {calc:[],actual:[]};
     let projectKey='', stage='actual', filter='all', page='catalog', service='kling', expanded='', catalogChoice='';
     let undoTimer, pendingTransfer;
@@ -42,6 +42,8 @@
       if (!v || !model) return;
       const holder=$(side+'Choices'), select=$(names[side]);
       const field=select.parentElement;
+      const durationLabel=document.querySelector('label[for="'+(side==='calc'?'durationRange':'actualDurationRange')+'"]');
+      if(durationLabel) durationLabel.textContent=api.durationLabel(v);
       const custom=Boolean(v.catalog && !v.catalog.flat);
       field.classList.toggle('split-choice',custom);
       select.hidden=custom;
@@ -133,16 +135,18 @@
       const duration=refs.length?refs.join(' + ')+' с входа · '+d+' с выхода':d+' с результата';
       const source=manual?'Свой тариф':result.quoteStatus==='exact'?'Проверено':result.quoteStatus==='estimate'?'По формуле':v.status==='unverified'?'Предварительно':'Тариф';
       const parts=extra?'<div class="time-chart" aria-hidden="true"><i style="flex:'+d+'"></i><b style="flex:'+input+'"></b>'+(extra>input?'<em style="flex:'+(extra-input)+'"></em>':'')+'</div>':'';
-      const detail=manual||!c ? duration : c.matchInput ? d+' с исходника × '+num(c.rate,2)+' '+unit :
+      const detail=manual||!c||result.quoteStatus==='provided' ? duration : v.billing.type==='fixed_generation' ? 'За запрос · длина не влияет' :
+        !c.rate ? d+(c.matchInput?' с исходника':' с')+' · по таблице SYNTX' :
+        c.matchInput||c.audioInput ? d+(c.audioInput?' с аудио':' с исходника')+' × '+num(c.rate,2)+' '+unit :
         input && c.inputRate && c.inputRate!==c.rate ? d+' × '+num(c.rate,2)+' + '+input+' × '+num(c.inputRate,2)+' '+unit :
         (d+extra)+' с × '+num(c.rate,2)+' '+unit+(c.hdr?' + HDR '+c.hdr+' × '+d:'');
       return '<div class="cost-overline"><strong>'+num(units,3)+' '+unit+'</strong><span>'+source+'</span></div>'+parts+
-        (extra?'<div class="time-key"><span>Выход '+d+' с</span><span>Вход '+refs.join(' + ')+' с</span>'+(extra>input?'<span>Минимум +'+(extra-input)+' с</span>':'')+'</div>':'')+
+        (extra?'<div class="time-key"><span>'+(c.extend?'Продление ':'Выход ')+d+' с</span><span>Вход '+refs.join(' + ')+' с</span>'+(extra>input?'<span>Минимум +'+(extra-input)+' с</span>':'')+'</div>':'')+
         row(manual?'Условия':c?'Расчёт':providerName(model.provider),detail)+
         row('Пакет',num(pack.price,6)+' '+pack.currency+' / '+num(pack.units)+' '+unit)+
         row('Цена за 1 '+unit,unitMoney(unitRub))+
         (c?.note?'<details class="note-details"><summary>'+(c.id==='30v'?'Ставка расходится с руководством':'Условия модели')+'</summary>'+esc(c.note)+'</details>':'')+
-        (result.calculationNote && !c?'<small>'+esc(result.calculationNote)+'</small>':'');
+        (result.calculationNote && (!c || model.provider==='syntex')?'<small>'+esc(result.calculationNote)+'</small>':'');
     }
     function showResult(side,r) {
       if(side==='calc'){
@@ -306,10 +310,11 @@
       if(!r){
         $('comparisonList').textContent='Укажите стоимость выбранной генерации для сравнения.';return;
       }
-      const v=r.variant, refs=inputs('calc',v), choices=[];
+      const v=r.variant, refs=v.catalog?.matchInput?[r.duration]:inputs('calc',v), choices=[];
       const q=String(v.resolution||'').toLowerCase();
       const video=hasVideo(v)||/omni-reference-video|omni-reference-\d|^video-/.test(v.id);
-      for(const model of api.data().models){
+      const comparable=v.billing.type!=='fixed_generation' && !v.catalog?.audioInput && !v.catalog?.extend;
+      for(const model of comparable?api.data().models:[]){
         if(!api.providers().includes(model.provider)||model.id===r.model.id||model.provider==='syntex')continue;
         const list=model.variants.filter(x=>x.catalog && !x.catalog.promo && x.resolution===q && hasVideo(x)===video &&
           (!video||x.inputSeconds===sum(refs)&&x.catalog.maxRefs>=refs.length) && supported(x,r.duration));
@@ -324,7 +329,7 @@
         const variant=model?.variants.find(x=>x.id===target.variantId);
         if(variant && supported(variant,r.duration)){
           const t=quote(model,variant,r.duration,target.inputs);
-          if(t)choices.push({...t,warning:target.warning});
+          if(t)choices.push({...t,warning:target.warning || (t.quoteStatus==='provided'?'цена пользователя':'')});
         }
       }
       const ordered=choices.sort((a,b)=>a.rub-b.rub);
@@ -339,29 +344,32 @@
       if(!providers.includes(service))service='kling';
       update($('catalogProviders'),providers.map(id=>press(providerName(id),'catalog-provider',id,service===id)).join(''));
       const term=$('findModel').value.trim().toLowerCase();
-      const models=api.data().models.filter(m=>m.provider===service&&m.name.toLowerCase().includes(term));
+      const models=api.data().models.filter(m=>m.provider===service &&
+        (m.name.toLowerCase().includes(term) || m.variants.some(v=>!v.archive && v.label.toLowerCase().includes(term))));
       const html=models.map(m=>{
         const variants=m.variants.filter(v=>!v.archive&&!v.billing.localQuote&&!v.catalog?.promo);
         const modes=[...new Set(variants.map(v=>v.mode||v.label))];
-        const res=[...new Set(variants.map(v=>v.catalog?.quality||v.resolution).filter(Boolean))];
+        const res=[...new Set(variants.map(v=>v.catalog?.quality||v.resolution).filter(q=>q && q!=='—'))];
         const open=expanded===m.id;
         let table='';
         if(open){
-          const selected=variants.find(v=>v.id===catalogChoice)||variants[0];
+          const selected=variants.find(v=>v.id===catalogChoice)||
+            variants.find(v=>term && v.label.toLowerCase().includes(term))||variants[0];
           const split=selected.catalog && !selected.catalog.flat;
           const subset=split?sameMode(m,selected).filter(x=>x.inputSeconds===selected.inputSeconds):[selected];
           const ds=api.durations(selected);
-          const columns=ds.length<=8?ds:ds.filter((t,i)=>!i||i===ds.length-1||t%5===0);
+          const fixed=selected.billing.type==='fixed_generation';
+          const columns=fixed?[1]:ds.length<=8?ds:ds.filter((t,i)=>!i||i===ds.length-1||t%5===0||subset.some(v=>v.catalog?.samples[t]));
           const controls=split?'<label>Режим<select data-catalog-mode>'+modes.map(n=>option(n,n,n===selected.mode)).join('')+'</select></label>'+
             (selected.inputSeconds?'<label>Вход, всего<select data-catalog-ref>'+variants.filter(v=>v.mode===selected.mode&&v.resolution===selected.resolution).sort((a,b)=>a.inputSeconds-b.inputSeconds).map(v=>option(v.inputSeconds+' с',v.id,v.id===selected.id)).join('')+'</select></label>':''):
             '<label>Режим и качество<select data-catalog-ref>'+variants.map(v=>option(v.label,v.id,v.id===selected.id)).join('')+'</select></label>';
           table='<div class="catalog-table"><div class="catalog-controls">'+controls+'</div>'+
             '<small>Стоимость в '+(formattedUnit(service)==='кр.'?'кредитах':'токенах')+'. Выберите цену, чтобы открыть калькулятор. <b class="saved">●</b> Оценка сервиса · ≈ расчёт · — нет цены.</small>'+
-            '<div class="table-scroll"><table><thead><tr><th>Качество</th>'+columns.map(d=>'<th>'+d+' с</th>').join('')+'</tr></thead><tbody>'+
+            '<div class="table-scroll"><table><thead><tr><th>Качество</th>'+columns.map(d=>'<th>'+(fixed?'За запрос':d+' с')+'</th>').join('')+'</tr></thead><tbody>'+
             subset.map(v=>'<tr><th>'+esc(v.catalog?.quality||v.resolution||'Видео')+'</th>'+columns.map(t=>{
               const refs=v.inputSeconds?[v.inputSeconds]:[];
               const r=quote(m,v,t,refs);
-              const mark=r?.pricingMode?.startsWith('manual')?'свой ':r?.quoteStatus==='exact'?'<b class="saved">●</b> ':r?.quoteStatus==='estimate'?'≈ ':'';
+              const mark=r?.pricingMode?.startsWith('manual')?'свой ':r?.quoteStatus==='provided'?'вручную ':r?.quoteStatus==='exact'?'<b class="saved">●</b> ':r?.quoteStatus==='estimate'?'≈ ':'';
               return '<td>'+(r?clickable(r,refs,mark+num(r.units,3),'cell-quote'):'—')+'</td>';
             }).join('')+'</tr>').join('')+'</tbody></table></div>'+
             (selected.catalog?.note?'<p>'+esc(selected.catalog.note)+'</p>':'')+'</div>';

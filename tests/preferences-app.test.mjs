@@ -231,14 +231,29 @@ for(const [id,key,d,refs,units] of [
   ['kling-30-turbo','first-720',10,[],50],
   ['kling-30','720-a',10,[],60],
   ['kling-26','1080-a',10,[],84],
+  ['dreamina-seedance-10-fast','cli-t2v-720p',7,[],14],
+  ['dreamina-seedance-10-fast','cli-first-1080p',10,[],48],
   ['dreamina-happywan-prime','cli-video5-720p',10,[5],130],
   ['dreamina-happywan','cli-video5-720p',10,[5],120]
 ]){
   const result=app.syntexComparison(id,key,d,1,0,refs);
   assert.equal(result.units,units,key);
-  assert.equal(result.status,['kling-26','kling-30'].includes(id)?'Ориентир по первому кадру':'Проверено',key);
+  assert.equal(result.status,id==='kling-26'?'Ориентир по первому кадру':'Проверено',key);
 }
-assert.match(app.syntexComparison('kling-30','720-na',5).label,/Первый кадр/);
+assert.match(app.syntexComparison('kling-30','720-na',5).label,/Два кадра/);
+assert.equal(app.syntexComparison('kling-30','motion5-720',5,1,0,[5]).units,15);
+assert.ok(app.syntexComparison('kling-30','motion5-720',10,1,0,[5]).error);
+assert.equal(app.syntexComparison('syntx-midjourney-video','sd',10,2).units,30);
+assert.equal(app.syntexComparison('syntx-runway','gen4',10,3).units,63);
+assert.equal(app.syntexComparison('syntx-wan','27-ref-video-720-in5',10,1,0,[5]).units,90);
+assert.equal(app.syntexComparison('kling-26','1080-na',10).status,'Проверено');
+assert.equal(app.syntexComparison('syntx-happywan-prime','extend10-720p',5,1,0,[10]).units,110);
+assert.equal(app.syntexComparison('syntx-happywan-prime','edit-720p',10).units,160);
+assert.equal(app.syntexItemsComparison([
+  {provider:'syntex',modelId:'syntx-happywan-prime',variantId:'extend10-720p',duration:5,inputs:[10]},
+  {provider:'syntex',modelId:'syntx-midjourney-video',variantId:'hd',duration:14},
+  {provider:'syntex',modelId:'syntx-runway',variantId:'gen4',duration:10}
+],false).units,175);
 app.settings.manualTokenTariffs['syntx-kling::t2v-30-720']={unitsByDuration:{5:19}};
 assert.equal(app.syntexComparison('kling-30','720-na',5).units,19);
 delete app.settings.manualTokenTariffs['syntx-kling::t2v-30-720'];
@@ -257,6 +272,30 @@ for(const [model,key] of [['kling-40-hdr','video5-1080'],['kling-40-flash','no-v
   assert.ok(app.syntexComparison(model,key,10).error);
 }
 const previous=app.syntexComparison('dreamina-seedance-25','cli-video5-720p',10,1,0,[5]);
+const flashId='dreamina-seedance-26-flash';
+for (const mode of ['first','frames']) {
+  for (const [q,tokens] of [['720p',74],['1080p',146]]) {
+    const key='cli-'+mode+'-'+q;
+    const result=app.syntexComparison(flashId,key,10,3);
+    assert.equal(result.units,tokens*3);
+    assert.match(result.status,/Цена пользователя/);
+    assert.equal(result.estimated,true);
+    const half=app.syntexComparison(flashId,key,5);
+    assert.equal(half.units,tokens/2);
+    assert.match(half.status,/Пропорционально/);
+    assert.equal(half.estimated,true);
+    assert.ok(app.syntexComparison(flashId,key,31).error);
+    assert.ok(app.syntexComparison(flashId,key,10,1,0,[5]).error);
+  }
+}
+for(const mode of ['image','video5','t2v']){
+  assert.ok(app.syntexComparison(flashId,'cli-'+mode+'-720p',10).error);
+}
+const oldFlash=[{modelId:flashId,variantId:'cli-first-720p',duration:10,rub:12,units:100,finance:{rub:12},qty:47,generationsPerVideo:3}];
+const oldFlashSaved=JSON.stringify(oldFlash);
+assert.equal(app.syntexItemsComparison(oldFlash,true).units,74*141);
+assert.equal(app.syntexItemsComparison(oldFlash,false).units,74);
+assert.equal(JSON.stringify(oldFlash),oldFlashSaved);
 assert.equal(previous.units,410.7);
 assert.match(previous.status,/без учёта длины исходника/);
 const personal=structuredClone(project);
