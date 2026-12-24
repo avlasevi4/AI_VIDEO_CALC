@@ -1892,8 +1892,15 @@
     return match('syntx-kling',mapped);
   }
 
+  // Only versions absent from SYNTX. A locked model or a missing quote is not evidence of absence.
+  const unavailableSyntexModels = new Set(['kling-40-flash', 'kling-40-hdr', 'dreamina-seedance-25-draft']);
+  const unavailableSyntexMessage = 'Модель пока недоступна в SYNTX';
+
   function syntexComparison(modelId, variantId, duration, count = 1, manualUnits = 0, inputs) {
     const target = syntexEquivalent(modelId, variantId, inputs, duration);
+    if (!target && unavailableSyntexModels.has(modelId)) {
+      return { error:unavailableSyntexMessage, unavailable:true };
+    }
     if (!target) return { error:'Для этих параметров нет сопоставимой цены SYNTX.' };
     try {
       const manual = target.modelId===modelId ? manualUnits :
@@ -1925,11 +1932,14 @@
 
   function syntexItemsComparison(items, estimate) {
     let estimated = 0;
+    let unavailable = 0;
     const aggregate = calc.aggregateComparisons(items, estimate, (item, count) => {
       const result = compareProjectItem(item,count);
       if (result.estimated) estimated++;
+      if (result.unavailable) unavailable++;
       return result;
     });
+    if (unavailable && unavailable === aggregate.total) return { error:unavailableSyntexMessage };
     if (!aggregate.compared) return { error: aggregate.total ? 'Для позиций нет заполненных точных аналогов SYNTX.' : 'Сначала добавьте генерации.' };
     const positionEnding = aggregate.compared % 100 >= 11 && aggregate.compared % 100 <= 14
       ? 'позиций'
@@ -1943,7 +1953,8 @@
       units: aggregate.units,
       count: aggregate.compared,
       missing: aggregate.missing,
-      status: estimated ? 'Ориентировочных позиций — '+estimated : '',
+      status: [estimated ? 'Ориентировочных позиций — '+estimated : '',
+        unavailable ? unavailableSyntexMessage : ''].filter(Boolean).join(' · '),
       label: `${aggregate.compared} ${positionEnding}`
     };
   }
@@ -3254,7 +3265,7 @@
     downloadJson({
       type: 'ai-video-calc-tariffs',
       schemaVersion: 1,
-      appVersion: '5.2',
+      appVersion: '5.3',
       exportedAt: new Date().toISOString(),
       providers
     }, 'ai-video-calc-tariffs.json');
@@ -3357,14 +3368,14 @@
   function exportData() {
     syncActiveProjectState(false);
     const payload = {
-      app: 'AI VIDEO CALC 5.2',
+      app: 'AI VIDEO CALC 5.3',
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       settings,
       activeProjectId,
       projects
     };
-    downloadJson(payload, 'ai-video-calc-v5.2-data.json');
+    downloadJson(payload, 'ai-video-calc-v5.3-data.json');
   }
 
   async function importData(event) {

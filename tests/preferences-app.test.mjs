@@ -268,8 +268,36 @@ assert.match(app.syntexItemsComparison(clips,true).status,/1$/);
 assert.equal(JSON.stringify(clips),stateBefore);
 assert.equal(app.syntexComparison('kling-40','video10-720',5,1,0,[4,6]).status,'По формуле');
 assert.equal(app.syntexComparison('dreamina-happywan-prime','cli-video10-720p',10,1,0,[4,6]).units,160);
-for(const [model,key] of [['kling-40-hdr','video5-1080'],['kling-40-flash','no-video-720'],['dreamina-seedance-26','cli-t2v-720p']]){
-  assert.ok(app.syntexComparison(model,key,10).error);
+const absentMessage='Модель пока недоступна в SYNTX';
+const absentRows=[
+  {modelId:'kling-40-flash',variantId:'no-video-720',duration:10},
+  {modelId:'kling-40-flash',variantId:'video5-720',duration:10,inputs:[5]},
+  {modelId:'kling-40-hdr',variantId:'video5-1080',duration:10,inputs:[5]},
+  {modelId:'dreamina-seedance-25-draft',variantId:'cli-t2v-480p',duration:10}
+];
+for(const row of absentRows){
+  const {modelId,variantId,duration,inputs}=row;
+  const compare=()=>app.syntexComparison(modelId,variantId,duration,1,0,inputs);
+  const button=new Element(), output=new Element();
+  output.classList.add('hidden');
+  app.toggleSyntexComparison(button,output,compare);
+  assert.equal(button.attributes['aria-expanded'],'true');
+  assert.equal(output.textContent,absentMessage);
+  assert.equal(output.classList.contains('hidden'),false);
+  app.toggleSyntexComparison(button,output,compare);
+  assert.equal(button.attributes['aria-expanded'],'false');
+  assert.equal(output.classList.contains('hidden'),true);
+}
+for(const estimate of [true,false]){
+  assert.equal(app.syntexItemsComparison(absentRows,estimate).error,absentMessage);
+  assert.equal(app.syntexItemsComparison([],estimate).error,'Сначала добавьте генерации.');
+  const mixed=app.syntexItemsComparison([...clips,...absentRows],estimate);
+  assert.equal(mixed.units,app.syntexItemsComparison(clips,estimate).units);
+  assert.equal(mixed.missing,absentRows.length);
+  assert.ok(mixed.status.includes(absentMessage));
+}
+for(const id of ['dreamina-seedance-26','dreamina-seedance-26-flash']){
+  assert.equal(app.syntexComparison(id,'cli-t2v-720p',10).error,'Для этих параметров нет сопоставимой цены SYNTX.');
 }
 const previous=app.syntexComparison('dreamina-seedance-25','cli-video5-720p',10,1,0,[5]);
 const flashId='dreamina-seedance-26-flash';
